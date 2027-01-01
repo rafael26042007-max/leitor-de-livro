@@ -4,27 +4,33 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1b1714">
+<meta name="description" content="Leitor de Livro: abra livros em .txt ou .md e ouça em voz alta, frase por frase, com capítulos, timer para dormir e biblioteca.">
 <title>Leitor de Livro</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icone-192.png">
 <style>
+  /* ===================== TOKENS DE DESIGN ===================== */
   :root {
     --bg: #f6f1e7;
     --paper: #fffdf8;
     --ink: #2a2420;
-    --muted: #7a6f66;
+    --muted: #6e635a;          /* contraste ≥ 4,5:1 sobre o papel */
     --line: #e4dccf;
-    --accent: #b5532a;
+    --accent: #a94b24;         /* contraste ≥ 4,5:1 com texto branco */
     --accent-soft: #f3dccd;
     --bar: #fffdf8;
     --font-size: 19px;
+    --radius: 10px;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+    --leitura: Georgia, "Times New Roman", serif;
+    --interface: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   body.escuro {
     --bg: #15120f;
     --paper: #1d1916;
     --ink: #ece4d8;
-    --muted: #9c9085;
+    --muted: #a99d92;
     --line: #342d27;
     --accent: #e07b4c;
     --accent-soft: #4a2c1c;
@@ -35,17 +41,22 @@
   body {
     background: var(--bg);
     color: var(--ink);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--interface);
     display: flex;
     flex-direction: column;
     transition: background .2s, color .2s;
   }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+  }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* ---------- Barra de cima ---------- */
+  /* ===================== BARRA DE CIMA ===================== */
   header {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     padding: 10px 14px;
     padding-top: max(10px, env(safe-area-inset-top));
     background: var(--bar);
@@ -58,6 +69,7 @@
     font-size: 16px;
     margin: 0;
     flex: 1;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -68,59 +80,55 @@
     color: var(--ink);
     background: transparent;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 8px 11px;
+    min-height: 40px;
     cursor: pointer;
   }
   button:active, label.botao:active { transform: scale(.97); }
-  select { max-width: 100%; }
-  input[type=file] { display: none; }
+  label.botao { display: inline-flex; align-items: center; }
+  label.botao:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  select { max-width: 100%; background: var(--paper); }
+  input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
 
-  /* ---------- Painel de ajustes ---------- */
+  /* ===================== AJUSTES ===================== */
   #ajustes {
     display: none;
     background: var(--bar);
     border-bottom: 1px solid var(--line);
-    padding: 12px 14px;
-    gap: 12px;
+    padding: var(--space-3) 14px;
+    gap: var(--space-3);
     flex-direction: column;
   }
   #ajustes.aberto { display: flex; }
   .linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .linha span { font-size: 14px; color: var(--muted); min-width: 90px; }
-  .linha input[type=range] { flex: 1; accent-color: var(--accent); }
+  .linha > label:first-child { font-size: 14px; color: var(--muted); min-width: 110px; }
+  .linha input[type=range] { flex: 1; accent-color: var(--accent); min-height: 32px; }
   .linha select { flex: 1; }
+  .dica { font-size: 12px; color: var(--muted); margin: 0; }
 
-  /* ---------- Texto do livro ---------- */
-  main {
-    flex: 1;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-  }
+  /* ===================== TEXTO DO LIVRO ===================== */
+  main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   #livro {
     max-width: 720px;
     margin: 0 auto;
-    padding: 28px 22px 140px;
+    padding: 28px 22px 170px;
     background: var(--paper);
     min-height: 100%;
-    font-family: Georgia, "Times New Roman", serif;
+    font-family: var(--leitura);
     font-size: var(--font-size);
     line-height: 1.7;
   }
-  #livro h2 {
-    font-family: system-ui, sans-serif;
-    font-size: 1.25em;
-    margin: 1.8em 0 .8em;
-    text-align: center;
-  }
+  #livro h2 { font-family: var(--interface); font-size: 1.25em; margin: 1.8em 0 .8em; text-align: center; }
   #livro h2:first-child { margin-top: .3em; }
   #livro p { margin: 0 0 1em; text-indent: 1.4em; }
   .frase { border-radius: 4px; cursor: pointer; transition: background .15s; }
   .frase.atual { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .vazio { text-align: center; color: var(--muted); padding-top: 60px; font-family: system-ui, sans-serif; }
+  .vazio { text-align: center; color: var(--muted); padding-top: 60px; font-family: var(--interface); }
   .vazio p { text-indent: 0 !important; }
+  .vazio .grande { font-size: 42px; margin: 0; }
 
-  /* ---------- Controles de baixo ---------- */
+  /* ===================== CONTROLES DE BAIXO ===================== */
   footer {
     position: fixed;
     left: 0; right: 0; bottom: 0;
@@ -130,24 +138,39 @@
     padding-bottom: max(10px, env(safe-area-inset-bottom));
     z-index: 5;
   }
-  #progresso {
-    height: 4px;
-    background: var(--line);
-    border-radius: 2px;
-    margin-bottom: 10px;
-    cursor: pointer;
-  }
-  #progresso div { height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
+  .info { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--space-3); font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .info span:first-child { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .info span:last-child { white-space: nowrap; }
+  #progresso { width: 100%; height: 28px; margin: 0 0 6px; accent-color: var(--accent); }
   .controles { display: flex; align-items: center; justify-content: center; gap: 14px; }
-  .controles button { border: none; font-size: 22px; padding: 6px 10px; }
-  #tocar {
-    width: 60px; height: 60px;
-    border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
-    font-size: 24px;
+  .controles button { border: none; font-size: 22px; padding: 6px 10px; min-width: 44px; min-height: 44px; }
+  #tocar { width: 60px; height: 60px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 24px; }
+  #status { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
+  #timerAtivo { color: var(--accent); font-weight: 600; }
+
+  /* ===================== BIBLIOTECA ===================== */
+  dialog {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--paper);
+    color: var(--ink);
+    padding: 0;
+    width: min(520px, calc(100% - 24px));
+    max-height: 80vh;
   }
-  #status { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1em; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dialogo-topo { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .dialogo-topo h2 { font-size: 17px; margin: 0; }
+  #listaLivros { list-style: none; margin: 0; padding: 6px 8px 12px; overflow-y: auto; }
+  #listaLivros li { display: flex; align-items: center; gap: var(--space-2); padding: 8px; border-bottom: 1px solid var(--line); }
+  #listaLivros li:last-child { border-bottom: none; }
+  .abrir-livro { flex: 1; text-align: left; border: none; padding: 6px 4px; min-width: 0; }
+  .abrir-livro b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .abrir-livro small { color: var(--muted); }
+  .barrinha { display: block; height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; }
+  .barrinha i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+  .excluir.confirmar { background: #b3261e; color: #fff; border-color: #b3261e; }
+  .lista-vazia { color: var(--muted); text-align: center; padding: 24px 12px; }
 </style>
 </head>
 <body>
@@ -155,40 +178,53 @@
 <!-- =================== BARRA DE CIMA =================== -->
 <header>
   <h1 id="titulo">Leitor de Livro</h1>
-  <label class="botao" for="arquivo" title="Abrir livro">📂 Abrir</label>
+  <button id="btnBiblioteca" aria-label="Biblioteca">📚</button>
+  <label class="botao" for="arquivo">📂 Abrir</label>
   <input type="file" id="arquivo" accept=".txt,.md,.markdown,text/plain,text/markdown">
-  <button id="btnAjustes" title="Ajustes">⚙️</button>
+  <button id="btnAjustes" aria-label="Ajustes" aria-expanded="false" aria-controls="ajustes">⚙️</button>
 </header>
 
 <!-- =================== AJUSTES =================== -->
-<section id="ajustes">
+<section id="ajustes" aria-label="Ajustes">
   <div class="linha">
-    <span>Capítulo</span>
+    <label for="capitulos">Capítulo</label>
     <select id="capitulos"><option>—</option></select>
   </div>
   <div class="linha">
-    <span>Voz</span>
+    <label for="vozes">Voz</label>
     <select id="vozes"><option>Carregando vozes…</option></select>
   </div>
   <div class="linha">
-    <span>Velocidade <b id="velValor">1.0×</b></span>
+    <label for="velocidade">Velocidade <b id="velValor">1.0×</b></label>
     <input type="range" id="velocidade" min="0.5" max="2" step="0.1" value="1">
   </div>
   <div class="linha">
-    <span>Letra <b id="letraValor">19</b></span>
+    <label for="timer">Timer para dormir</label>
+    <select id="timer">
+      <option value="0">Desligado</option>
+      <option value="15">15 minutos</option>
+      <option value="30">30 minutos</option>
+      <option value="45">45 minutos</option>
+      <option value="60">1 hora</option>
+      <option value="capitulo">No fim do capítulo</option>
+    </select>
+  </div>
+  <div class="linha">
+    <label for="letra">Letra <b id="letraValor">19</b></label>
     <input type="range" id="letra" min="14" max="30" step="1" value="19">
   </div>
   <div class="linha">
     <button id="btnTema">🌙 Modo escuro</button>
     <button id="btnColar">📋 Colar texto</button>
   </div>
+  <p class="dica">Atalhos no computador: Espaço toca/pausa · ← → frase · Shift + ← → capítulo.</p>
 </section>
 
 <!-- =================== TEXTO =================== -->
 <main id="rolagem">
   <article id="livro">
     <div class="vazio">
-      <p style="font-size:42px;margin:0">📖</p>
+      <p class="grande" aria-hidden="true">📖</p>
       <p>Toque em <b>Abrir</b> para escolher um livro (.txt ou .md)<br>ou use <b>⚙️ → Colar texto</b>.</p>
       <p>Depois aperte ▶ para ouvir. Toque em qualquer frase para ler a partir dela.</p>
     </div>
@@ -197,16 +233,27 @@
 
 <!-- =================== CONTROLES =================== -->
 <footer>
-  <div id="progresso"><div></div></div>
+  <div class="info"><span id="capAtual">—</span><span id="restante"></span></div>
+  <label for="progresso" class="sr-only">Posição no livro</label>
+  <input type="range" id="progresso" min="0" max="0" value="0" step="1">
   <div class="controles">
-    <button id="voltarCap" title="Capítulo anterior">⏮</button>
-    <button id="voltar" title="Frase anterior">⏪</button>
-    <button id="tocar" title="Tocar / pausar">▶</button>
-    <button id="avancar" title="Próxima frase">⏩</button>
-    <button id="avancarCap" title="Próximo capítulo">⏭</button>
+    <button id="voltarCap" aria-label="Capítulo anterior">⏮</button>
+    <button id="voltar" aria-label="Frase anterior">⏪</button>
+    <button id="tocar" aria-label="Tocar">▶</button>
+    <button id="avancar" aria-label="Próxima frase">⏩</button>
+    <button id="avancarCap" aria-label="Próximo capítulo">⏭</button>
   </div>
-  <div id="status"></div>
+  <div id="status" role="status" aria-live="polite"></div>
 </footer>
+
+<!-- =================== BIBLIOTECA =================== -->
+<dialog id="biblioteca" aria-labelledby="tituloBiblioteca">
+  <div class="dialogo-topo">
+    <h2 id="tituloBiblioteca">📚 Biblioteca</h2>
+    <button id="fecharBiblioteca" aria-label="Fechar biblioteca">✕</button>
+  </div>
+  <ul id="listaLivros"></ul>
+</dialog>
 
 <script>
 // =====================================================================
@@ -214,26 +261,83 @@
 // =====================================================================
 const sintese = window.speechSynthesis;
 const el = id => document.getElementById(id);
+const PALAVRAS_POR_MINUTO = 160; // média aproximada de leitura em voz alta a 1,0×
 
-let frases = [];      // [{texto, span, capitulo}]
-let capitulos = [];   // [{titulo, inicio}]  inicio = índice da primeira frase
-let atual = 0;        // frase sendo lida
+let frases = [];      // [{texto, span, palavras}]
+let capitulos = [];   // [{titulo, inicio}]
+let acumulado = [];   // acumulado[i] = palavras antes da frase i
+let atual = 0;
 let tocando = false;
 let vozes = [];
-let travaTela = null; // Wake Lock, para a tela não apagar enquanto lê
-let chaveLivro = '';  // identifica o livro para salvar a posição
+let travaTela = null;
+let livroId = '';     // chave do livro na biblioteca
+let livroNome = '';
+let salvarTimeout = null;
+
+// Timer para dormir
+let timerFim = 0;          // horário (ms) em que deve parar; 0 = sem timer de tempo
+let timerCapitulo = false; // parar no fim do capítulo
 
 // =====================================================================
-// ARMAZENAMENTO (protegido com try/catch: pode falhar em alguns navegadores)
+// PREFERÊNCIAS (localStorage, protegido)
 // =====================================================================
 function salvar(chave, valor) { try { localStorage.setItem(chave, valor); } catch (e) {} }
 function ler(chave) { try { return localStorage.getItem(chave); } catch (e) { return null; } }
+function apagar(chave) { try { localStorage.removeItem(chave); } catch (e) {} }
+
+// =====================================================================
+// BIBLIOTECA (IndexedDB: guarda livros grandes, que não cabem no localStorage)
+// =====================================================================
+let bancoPromessa = null;
+function banco() {
+  if (bancoPromessa) return bancoPromessa;
+  bancoPromessa = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('sem IndexedDB'));
+    const pedido = indexedDB.open('leitor-de-livro', 1);
+    pedido.onupgradeneeded = () => pedido.result.createObjectStore('livros', { keyPath: 'id' });
+    pedido.onsuccess = () => resolve(pedido.result);
+    pedido.onerror = () => reject(pedido.error);
+  });
+  return bancoPromessa;
+}
+async function bdOperacao(modo, fn) {
+  const db = await banco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('livros', modo);
+    const req = fn(tx.objectStore('livros'));
+    tx.oncomplete = () => resolve(req && req.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const bdPegar = id => bdOperacao('readonly', s => s.get(id));
+const bdTodos = () => bdOperacao('readonly', s => s.getAll());
+const bdSalvar = livro => bdOperacao('readwrite', s => s.put(livro));
+const bdExcluir = id => bdOperacao('readwrite', s => s.delete(id));
+
+// Identificador simples do livro: nome + tamanho + amostra do texto
+function gerarId(nome, texto) {
+  let h = 0;
+  const amostra = texto.slice(0, 2000) + texto.slice(-2000);
+  for (let i = 0; i < amostra.length; i++) h = (h * 31 + amostra.charCodeAt(i)) | 0;
+  return nome + '|' + texto.length + '|' + h;
+}
+
+// Salva a posição sem gravar a cada frase (no máximo 1x a cada 2 s)
+function guardarPosicao() {
+  salvar('livro:ultimo', livroId);
+  clearTimeout(salvarTimeout);
+  salvarTimeout = setTimeout(async () => {
+    if (!livroId) return;
+    try {
+      const livro = await bdPegar(livroId);
+      if (livro) { livro.posicao = atual; livro.aberto = Date.now(); await bdSalvar(livro); }
+    } catch (e) {}
+  }, 2000);
+}
 
 // =====================================================================
 // MONTAR O LIVRO A PARTIR DO TEXTO
 // =====================================================================
-
-// Divide um parágrafo em frases
 function dividirFrases(paragrafo) {
   if (window.Intl && Intl.Segmenter) {
     const seg = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
@@ -242,21 +346,23 @@ function dividirFrases(paragrafo) {
   return paragrafo.match(/[^.!?…]+[.!?…]+["”»)]*|[^.!?…]+$/g)?.map(s => s.trim()).filter(Boolean) || [];
 }
 
-// Tira marcações simples de Markdown (negrito, itálico) do texto
 function limparMarkdown(t) {
   return t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1')
           .replace(/(^|\s)[*_](\S.*?\S|\S)[*_](?=\s|$|[.,!?;:])/g, '$1$2');
 }
 
-// Reconhece títulos: "# Título", "## ...", ou linhas como "Capítulo 1", "Livro 2", "Parte 3"
 function ehTitulo(linha) {
   if (/^#{1,6}\s+/.test(linha)) return linha.replace(/^#{1,6}\s+/, '');
   if (linha.length < 80 && /^(cap[ií]tulo|livro|parte|pr[oó]logo|ep[ií]logo)\b/i.test(linha)) return linha;
   return null;
 }
 
-function montarLivro(texto, nome) {
+function contarPalavras(t) { return (t.match(/\S+/g) || []).length; }
+
+// Monta a tela a partir do texto. posicaoInicial vem da biblioteca, se houver.
+function montarLivro(texto, nome, posicaoInicial = 0) {
   pararLeitura();
+  cancelarTimer();
   frases = [];
   capitulos = [];
   atual = 0;
@@ -265,7 +371,6 @@ function montarLivro(texto, nome) {
   livro.innerHTML = '';
   texto = texto.replace(/\r\n?/g, '\n');
 
-  // Blocos separados por linha em branco; títulos podem vir sozinhos numa linha
   const blocos = [];
   for (const bloco of texto.split(/\n\s*\n/)) {
     let resto = [];
@@ -286,8 +391,7 @@ function montarLivro(texto, nome) {
     if (b.tipo === 'h') {
       capitulos.push({ titulo: b.texto, inicio: frases.length });
       const h = document.createElement('h2');
-      const span = criarFrase(b.texto);
-      h.appendChild(span);
+      h.appendChild(criarFrase(b.texto));
       frag.appendChild(h);
     } else {
       const p = document.createElement('p');
@@ -299,12 +403,16 @@ function montarLivro(texto, nome) {
     }
   }
   livro.appendChild(frag);
-
   if (!capitulos.length) capitulos.push({ titulo: 'Início', inicio: 0 });
 
-  // Título e lista de capítulos
-  el('titulo').textContent = nome || 'Livro';
-  document.title = (nome || 'Livro') + ' · Leitor';
+  // Palavras acumuladas, para estimar o tempo restante
+  acumulado = new Array(frases.length + 1);
+  acumulado[0] = 0;
+  for (let i = 0; i < frases.length; i++) acumulado[i + 1] = acumulado[i] + frases[i].palavras;
+
+  livroNome = nome || 'Livro';
+  el('titulo').textContent = livroNome;
+  document.title = livroNome + ' · Leitor';
   const sel = el('capitulos');
   sel.innerHTML = '';
   capitulos.forEach((c, i) => {
@@ -313,31 +421,57 @@ function montarLivro(texto, nome) {
     o.textContent = c.titulo;
     sel.appendChild(o);
   });
+  el('progresso').max = Math.max(0, frases.length - 1);
 
-  // Recupera onde parou neste livro
-  chaveLivro = 'pos:' + (nome || '') + ':' + frases.length;
-  const salvo = parseInt(ler(chaveLivro), 10);
-  if (salvo > 0 && salvo < frases.length) {
-    atual = salvo;
+  if (posicaoInicial > 0 && posicaoInicial < frases.length) {
+    atual = posicaoInicial;
     el('status').textContent = 'Continuando de onde você parou.';
   } else {
     el('status').textContent = frases.length + ' frases · ' + capitulos.length + ' capítulo(s)';
   }
   marcar(atual, true);
-
-  // Guarda o livro para abrir sozinho da próxima vez (se couber)
-  salvar('livro:texto', texto);
-  salvar('livro:nome', nome || 'Livro');
 }
 
 function criarFrase(texto) {
   const span = document.createElement('span');
   span.className = 'frase';
   span.textContent = texto;
-  const i = frases.length;
-  span.dataset.i = i;
-  frases.push({ texto, span });
+  span.dataset.i = frases.length;
+  frases.push({ texto, span, palavras: contarPalavras(texto) });
   return span;
+}
+
+// Abre um texto novo: guarda na biblioteca e mostra
+async function abrirTexto(texto, nome) {
+  const id = gerarId(nome, texto);
+  let posicao = 0;
+  try {
+    const existente = await bdPegar(id);
+    if (existente) posicao = existente.posicao || 0;
+    await bdSalvar({ id, nome, texto, posicao, aberto: Date.now(), total: 0 });
+  } catch (e) {
+    el('status').textContent = 'Não foi possível salvar na biblioteca deste navegador.';
+  }
+  livroId = id;
+  montarLivro(texto, nome, posicao);
+  // Guarda o total de frases para mostrar o progresso na biblioteca
+  try { const l = await bdPegar(id); if (l) { l.total = frases.length; await bdSalvar(l); } } catch (e) {}
+  salvar('livro:ultimo', id);
+}
+
+async function abrirDaBiblioteca(id) {
+  try {
+    const l = await bdPegar(id);
+    if (!l) return;
+    livroId = id;
+    montarLivro(l.texto, l.nome, l.posicao || 0);
+    l.aberto = Date.now();
+    l.total = frases.length;
+    await bdSalvar(l);
+    salvar('livro:ultimo', id);
+  } catch (e) {
+    el('status').textContent = 'Não foi possível abrir este livro.';
+  }
 }
 
 // =====================================================================
@@ -350,9 +484,16 @@ function vozEscolhida() {
 
 function lerFrase(i) {
   if (i >= frases.length) { pararLeitura(); el('status').textContent = 'Fim do livro.'; return; }
+
+  // Timer para dormir: por tempo ou no começo do próximo capítulo
+  if (timerFim && Date.now() >= timerFim) { dormir(); return; }
+  if (timerCapitulo && i > atual && capitulos.some(c => c.inicio === i && c.inicio > 0)) {
+    atual = i; marcar(i, true); guardarPosicao(); dormir(); return;
+  }
+
   atual = i;
   marcar(i, true);
-  salvar(chaveLivro, String(i));
+  guardarPosicao();
 
   const fala = new SpeechSynthesisUtterance(frases[i].texto);
   const voz = vozEscolhida();
@@ -361,22 +502,20 @@ function lerFrase(i) {
 
   fala.onend = () => { if (tocando && atual === i) lerFrase(i + 1); };
   fala.onerror = e => {
-    // "interrupted"/"canceled" acontecem quando nós mesmos paramos: não é erro
     if (e.error !== 'interrupted' && e.error !== 'canceled') {
-      el('status').textContent = 'Erro na voz: ' + e.error;
+      el('status').textContent = 'A voz parou com um erro (' + e.error + '). Aperte ▶ para tentar de novo.';
       pararLeitura();
     }
   };
   sintese.speak(fala);
 }
 
-// Frases curtas evitam o corte que alguns navegadores fazem em falas longas.
-// "Pausar" = cancelar e lembrar a frase; ao voltar, ela é lida de novo do começo.
 async function tocar() {
-  if (!frases.length) { el('status').textContent = 'Abra um livro primeiro.'; return; }
-  if (!sintese) { el('status').textContent = 'Este navegador não tem leitura em voz alta.'; return; }
+  if (!frases.length) { el('status').textContent = 'Abra um livro primeiro: toque em 📂 Abrir.'; return; }
+  if (!sintese) { el('status').textContent = 'Este navegador não tem leitura em voz alta. Tente o Chrome.'; return; }
   tocando = true;
   el('tocar').textContent = '⏸';
+  el('tocar').setAttribute('aria-label', 'Pausar');
   sintese.cancel();
   lerFrase(atual);
   try { if ('wakeLock' in navigator) travaTela = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -385,41 +524,87 @@ async function tocar() {
 function pararLeitura() {
   tocando = false;
   el('tocar').textContent = '▶';
+  el('tocar').setAttribute('aria-label', 'Tocar');
   if (sintese) sintese.cancel();
   if (travaTela) { travaTela.release().catch(() => {}); travaTela = null; }
 }
 
 function irPara(i) {
+  if (!frases.length) return;
   i = Math.max(0, Math.min(frases.length - 1, i));
   const estava = tocando;
   if (sintese) sintese.cancel();
   atual = i;
-  salvar(chaveLivro, String(i));
+  guardarPosicao();
   if (estava) { tocando = true; lerFrase(i); } else { marcar(i, true); }
 }
 
 // =====================================================================
-// DESTAQUE, ROLAGEM AUTOMÁTICA E PROGRESSO
+// TIMER PARA DORMIR
 // =====================================================================
+function iniciarTimer(valor) {
+  cancelarTimer(false);
+  if (valor === 'capitulo') timerCapitulo = true;
+  else if (parseInt(valor, 10) > 0) timerFim = Date.now() + parseInt(valor, 10) * 60000;
+  atualizarInfo();
+}
+function cancelarTimer(resetarSelect = true) {
+  timerFim = 0;
+  timerCapitulo = false;
+  if (resetarSelect) el('timer').value = '0';
+  atualizarInfo();
+}
+function dormir() {
+  pararLeitura();
+  cancelarTimer();
+  el('status').textContent = 'Timer encerrado. Boa noite! 🌙';
+}
+// Atualiza a contagem do timer a cada 20 s
+setInterval(() => { if (timerFim) atualizarInfo(); }, 20000);
+
+// =====================================================================
+// DESTAQUE, PROGRESSO E TEMPO RESTANTE
+// =====================================================================
+function capituloDe(i) {
+  let c = 0;
+  for (let k = 0; k < capitulos.length; k++) if (capitulos[k].inicio <= i) c = k;
+  return c;
+}
+
+function formatarTempo(min) {
+  if (min < 1) return '< 1 min';
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return '~' + (h ? h + ' h ' + String(m).padStart(2, '0') + ' min' : m + ' min');
+}
+
+function atualizarInfo() {
+  if (!frases.length) { el('capAtual').textContent = '—'; el('restante').textContent = ''; return; }
+  const c = capituloDe(atual);
+  const fimCap = c + 1 < capitulos.length ? capitulos[c + 1].inicio : frases.length;
+  const vel = parseFloat(el('velocidade').value) || 1;
+  const minCap = (acumulado[fimCap] - acumulado[atual]) / (PALAVRAS_POR_MINUTO * vel);
+  const minLivro = (acumulado[frases.length] - acumulado[atual]) / (PALAVRAS_POR_MINUTO * vel);
+  const pct = frases.length > 1 ? Math.round((atual / (frases.length - 1)) * 100) : 0;
+
+  el('capAtual').textContent = capitulos[c].titulo + ' · ' + pct + '%';
+  let texto = 'capítulo ' + formatarTempo(minCap) + ' · livro ' + formatarTempo(minLivro);
+  if (timerFim) texto = '⏾ ' + formatarTempo(Math.max(0, (timerFim - Date.now()) / 60000)).replace('~', '') + ' · ' + texto;
+  else if (timerCapitulo) texto = '⏾ fim do capítulo · ' + texto;
+  el('restante').textContent = texto;
+}
+
 function marcar(i, rolar) {
   document.querySelectorAll('.frase.atual').forEach(s => s.classList.remove('atual'));
   const f = frases[i];
   if (!f) return;
   f.span.classList.add('atual');
-  if (rolar) f.span.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-  el('progresso').firstElementChild.style.width = (frases.length > 1 ? (i / (frases.length - 1)) * 100 : 0) + '%';
-
-  // Atualiza o capítulo selecionado
-  let c = 0;
-  for (let k = 0; k < capitulos.length; k++) if (capitulos[k].inicio <= i) c = k;
-  el('capitulos').value = c;
-}
-
-function capituloAtual() {
-  let c = 0;
-  for (let k = 0; k < capitulos.length; k++) if (capitulos[k].inicio <= atual) c = k;
-  return c;
+  if (rolar) {
+    const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    f.span.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'center' });
+  }
+  el('progresso').value = i;
+  el('capitulos').value = capituloDe(i);
+  atualizarInfo();
 }
 
 // =====================================================================
@@ -430,7 +615,6 @@ function carregarVozes() {
   const todas = sintese.getVoices();
   if (!todas.length) return;
   const pt = todas.filter(v => v.lang.toLowerCase().startsWith('pt'));
-  // Português do Brasil primeiro, depois outros português, depois o resto
   vozes = [
     ...pt.filter(v => /br/i.test(v.lang)),
     ...pt.filter(v => !/br/i.test(v.lang)),
@@ -446,7 +630,64 @@ function carregarVozes() {
     sel.appendChild(o);
   }
   if (salva && vozes.some(v => v.name === salva)) sel.value = salva;
-  if (!pt.length) el('status').textContent = 'Nenhuma voz em português instalada neste aparelho.';
+  if (!pt.length) el('status').textContent = 'Nenhuma voz em português instalada. Instale uma nas configurações de voz do aparelho.';
+}
+
+// =====================================================================
+// BIBLIOTECA — TELA
+// =====================================================================
+async function mostrarBiblioteca() {
+  const lista = el('listaLivros');
+  lista.innerHTML = '<li class="lista-vazia">Carregando…</li>';
+  el('biblioteca').showModal();
+  let livros = [];
+  try { livros = await bdTodos(); } catch (e) {
+    lista.innerHTML = '<li class="lista-vazia">A biblioteca não está disponível neste navegador.</li>';
+    return;
+  }
+  livros.sort((a, b) => (b.aberto || 0) - (a.aberto || 0));
+  lista.innerHTML = '';
+  if (!livros.length) {
+    lista.innerHTML = '<li class="lista-vazia">Nenhum livro ainda. Toque em 📂 Abrir para adicionar o primeiro.</li>';
+    return;
+  }
+  for (const l of livros) {
+    const pct = l.total > 1 ? Math.round(((l.posicao || 0) / (l.total - 1)) * 100) : 0;
+    const li = document.createElement('li');
+
+    const abrir = document.createElement('button');
+    abrir.className = 'abrir-livro';
+    const nome = document.createElement('b');
+    nome.textContent = l.nome + (l.id === livroId ? ' · aberto' : '');
+    const info = document.createElement('small');
+    info.textContent = pct + '% lido · ' + (l.aberto ? new Date(l.aberto).toLocaleDateString('pt-BR') : '');
+    const barra = document.createElement('span');
+    barra.className = 'barrinha';
+    barra.innerHTML = '<i></i>';
+    barra.firstChild.style.width = pct + '%';
+    abrir.append(nome, info, barra);
+    abrir.onclick = () => { el('biblioteca').close(); abrirDaBiblioteca(l.id); };
+
+    // Excluir em dois toques, sem janela de confirmação do navegador
+    const excluir = document.createElement('button');
+    excluir.className = 'excluir';
+    excluir.textContent = '🗑';
+    excluir.setAttribute('aria-label', 'Excluir ' + l.nome);
+    excluir.onclick = async () => {
+      if (!excluir.classList.contains('confirmar')) {
+        excluir.classList.add('confirmar');
+        excluir.textContent = 'Excluir?';
+        setTimeout(() => { excluir.classList.remove('confirmar'); excluir.textContent = '🗑'; }, 4000);
+        return;
+      }
+      try { await bdExcluir(l.id); } catch (e) {}
+      if (l.id === livroId) apagar('livro:ultimo');
+      mostrarBiblioteca();
+    };
+
+    li.append(abrir, excluir);
+    lista.appendChild(li);
+  }
 }
 
 // =====================================================================
@@ -455,59 +696,71 @@ function carregarVozes() {
 el('tocar').onclick = () => tocando ? pararLeitura() : tocar();
 el('voltar').onclick = () => irPara(atual - 1);
 el('avancar').onclick = () => irPara(atual + 1);
-el('voltarCap').onclick = () => {
-  const c = capituloAtual();
-  // Se já passou do começo do capítulo, volta para o começo dele; senão, vai ao anterior
+function capituloAnterior() {
+  if (!frases.length) return;
+  const c = capituloDe(atual);
   const alvo = (atual > capitulos[c].inicio || c === 0) ? capitulos[c].inicio : capitulos[c - 1].inicio;
   irPara(alvo);
-};
-el('avancarCap').onclick = () => {
-  const c = capituloAtual();
+}
+function proximoCapitulo() {
+  if (!frases.length) return;
+  const c = capituloDe(atual);
   if (c + 1 < capitulos.length) irPara(capitulos[c + 1].inicio);
-};
+}
+el('voltarCap').onclick = capituloAnterior;
+el('avancarCap').onclick = proximoCapitulo;
 el('capitulos').onchange = e => { const c = capitulos[e.target.value]; if (c) irPara(c.inicio); };
+el('progresso').onchange = e => irPara(parseInt(e.target.value, 10));
 
-// Tocar numa frase lê a partir dela
 el('livro').addEventListener('click', e => {
   const s = e.target.closest('.frase');
   if (!s) return;
   const i = parseInt(s.dataset.i, 10);
-  if (tocando) irPara(i); else { atual = i; salvar(chaveLivro, String(i)); marcar(i, false); tocar(); }
+  if (tocando) irPara(i); else { atual = i; guardarPosicao(); marcar(i, false); tocar(); }
 });
 
-// Barra de progresso: tocar para pular
-el('progresso').addEventListener('click', e => {
-  if (!frases.length) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  irPara(Math.round(((e.clientX - r.left) / r.width) * (frases.length - 1)));
-});
-
-// Abrir arquivo
 el('arquivo').onchange = e => {
   const arq = e.target.files[0];
   if (!arq) return;
+  el('status').textContent = 'Abrindo ' + arq.name + '…';
   const leitor = new FileReader();
-  leitor.onload = () => montarLivro(String(leitor.result), arq.name.replace(/\.(txt|md|markdown)$/i, ''));
+  leitor.onload = () => abrirTexto(String(leitor.result), arq.name.replace(/\.(txt|md|markdown)$/i, ''));
+  leitor.onerror = () => { el('status').textContent = 'Não consegui ler esse arquivo. Confira se é .txt ou .md.'; };
   leitor.readAsText(arq, 'UTF-8');
   e.target.value = '';
 };
 
-// Colar texto
 el('btnColar').onclick = async () => {
   let texto = '';
   try { texto = await navigator.clipboard.readText(); } catch (e) {}
   if (!texto) texto = prompt('Cole o texto do livro aqui:') || '';
-  if (texto.trim()) { montarLivro(texto, 'Texto colado'); el('ajustes').classList.remove('aberto'); }
+  if (texto.trim()) {
+    abrirTexto(texto, 'Texto colado ' + new Date().toLocaleDateString('pt-BR'));
+    el('ajustes').classList.remove('aberto');
+    el('btnAjustes').setAttribute('aria-expanded', 'false');
+  }
 };
 
-// Ajustes
-el('btnAjustes').onclick = () => el('ajustes').classList.toggle('aberto');
+el('btnAjustes').onclick = () => {
+  const aberto = el('ajustes').classList.toggle('aberto');
+  el('btnAjustes').setAttribute('aria-expanded', String(aberto));
+};
+el('btnBiblioteca').onclick = mostrarBiblioteca;
+el('fecharBiblioteca').onclick = () => el('biblioteca').close();
+el('biblioteca').addEventListener('click', e => { if (e.target === el('biblioteca')) el('biblioteca').close(); });
+
 el('vozes').onchange = e => { salvar('voz', e.target.value); if (tocando) irPara(atual); };
 el('velocidade').oninput = e => {
   el('velValor').textContent = parseFloat(e.target.value).toFixed(1) + '×';
   salvar('velocidade', e.target.value);
+  atualizarInfo();
 };
 el('velocidade').onchange = () => { if (tocando) irPara(atual); };
+el('timer').onchange = e => {
+  iniciarTimer(e.target.value);
+  el('status').textContent = e.target.value === '0' ? 'Timer desligado.' :
+    e.target.value === 'capitulo' ? 'Vai parar no fim deste capítulo.' : 'Vai parar em ' + e.target.selectedOptions[0].textContent + '.';
+};
 el('letra').oninput = e => {
   el('letraValor').textContent = e.target.value;
   document.documentElement.style.setProperty('--font-size', e.target.value + 'px');
@@ -519,7 +772,16 @@ el('btnTema').onclick = () => {
   salvar('tema', escuro ? 'escuro' : 'claro');
 };
 
-// Se a tela voltar a ficar visível lendo, pede de novo para não apagar
+// Atalhos de teclado (ignorados enquanto digita ou usa um controle)
+document.addEventListener('keydown', e => {
+  if (el('biblioteca').open) return;
+  const alvo = e.target.tagName;
+  if (alvo === 'INPUT' || alvo === 'SELECT' || alvo === 'TEXTAREA') return;
+  if (e.key === ' ' && alvo !== 'BUTTON') { e.preventDefault(); tocando ? pararLeitura() : tocar(); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); e.shiftKey ? proximoCapitulo() : irPara(atual + 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? capituloAnterior() : irPara(atual - 1); }
+});
+
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && tocando && !travaTela) {
     try { travaTela = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -527,26 +789,36 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // =====================================================================
-// INÍCIO: restaura preferências e o último livro
+// INÍCIO
 // =====================================================================
-(function iniciar() {
+(async function iniciar() {
   const vel = ler('velocidade');
   if (vel) { el('velocidade').value = vel; el('velValor').textContent = parseFloat(vel).toFixed(1) + '×'; }
   const letra = ler('letra');
   if (letra) { el('letra').value = letra; el('letraValor').textContent = letra; document.documentElement.style.setProperty('--font-size', letra + 'px'); }
   if (ler('tema') === 'escuro') { document.body.classList.add('escuro'); el('btnTema').textContent = '☀️ Modo claro'; }
 
-  if (sintese) {
-    carregarVozes();
-    sintese.onvoiceschanged = carregarVozes;
-  } else {
-    el('status').textContent = 'Este navegador não tem leitura em voz alta.';
+  if (sintese) { carregarVozes(); sintese.onvoiceschanged = carregarVozes; }
+  else el('status').textContent = 'Este navegador não tem leitura em voz alta. Tente o Chrome.';
+
+  // Leva o livro da versão antiga (localStorage) para a biblioteca, uma vez só
+  const antigo = ler('livro:texto');
+  if (antigo) {
+    const nome = ler('livro:nome') || 'Livro';
+    const id = gerarId(nome, antigo);
+    const chaves = Object.keys(localStorage).filter(k => k.startsWith('pos:' + nome + ':'));
+    const pos = chaves.length ? parseInt(ler(chaves[0]), 10) || 0 : 0;
+    try {
+      if (!(await bdPegar(id))) await bdSalvar({ id, nome, texto: antigo, posicao: pos, aberto: Date.now(), total: 0 });
+      apagar('livro:texto'); apagar('livro:nome'); chaves.forEach(apagar);
+      salvar('livro:ultimo', id);
+    } catch (e) {}
   }
 
-  const texto = ler('livro:texto');
-  if (texto) montarLivro(texto, ler('livro:nome'));
+  // Reabre o último livro
+  const ultimo = ler('livro:ultimo');
+  if (ultimo) await abrirDaBiblioteca(ultimo);
 
-  // Instala o service worker (app funciona offline e pode ir para a tela inicial)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

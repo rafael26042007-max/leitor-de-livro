@@ -1,5 +1,5 @@
 // Service worker: guarda os arquivos do app para ele abrir mesmo sem internet.
-const CACHE = 'leitor-v1';
+const CACHE = 'leitor-v2';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './icone.svg', './icone-192.png', './icone-512.png'];
 
 self.addEventListener('install', e => {
