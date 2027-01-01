@@ -1,7 +1,7 @@
 // Service worker: guarda os arquivos do app para ele abrir mesmo sem internet.
 // Só guarda arquivos do próprio site.
 // Respostas da API do Supabase (livros, progresso, login) NUNCA são guardadas aqui.
-const CACHE = 'leitor-v4';
+const CACHE = 'leitor-v5';
 const ARQUIVOS = [
   './', './index.html', './config.js', './js/app.js', './js/nuvem.js', './js/vendor/supabase-2.121.0.js', './privacidade.html',
   './manifest.json', './icone.svg', './icone-192.png', './icone-512.png'

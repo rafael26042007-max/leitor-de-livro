@@ -9,5 +9,5 @@
 //
 // Enquanto estiverem vazios, o app funciona só no modo local (sem login).
 // =====================================================================
-export const SUPABASE_URL = '';       // [A DEFINIR] ex.: https://abcdefgh.supabase.co
-export const SUPABASE_ANON_KEY = '';  // [A DEFINIR] chave "anon" ou "publishable"
+export const SUPABASE_URL = 'https://nmjjijosbeqolfsafxql.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_5FQOfu9XxqK3MPotNpGuYA_gCMuxbfl'; // chave pública (publishable)
