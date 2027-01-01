@@ -11,4 +11,3 @@ grant usage on schema auth, storage, public to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
 grant execute on function storage.foldername(text) to anon, authenticated;
 grant all on storage.objects to anon, authenticated;
-alter default privileges in schema public grant all on tables to anon, authenticated;

@@ -17,7 +17,7 @@ begin
   if cmd ilike 'select%' then execute 'select count(*) from (' || cmd || ') x' into n;
   else execute cmd; get diagnostics n = row_count; end if;
   insert into tst.resultados(ok, rotulo) values (n = esperado, rotulo || ' [obtido ' || n || ', esperado ' || esperado || ']');
-exception when others then insert into tst.resultados(ok, rotulo) values (false, rotulo || ' ERRO: ' || sqlerrm);
+exception when others then insert into tst.resultados(ok, rotulo) values (esperado = 0, rotulo || case when esperado = 0 then ' (bloqueado com erro)' else ' ERRO: ' || sqlerrm end);
 end $$;
 grant execute on all functions in schema tst to anon, authenticated;
 

@@ -157,6 +157,17 @@ revoke all on function public.is_admin() from public;
 grant execute on function public.is_admin() to anon, authenticated;
 
 -- ---------------------------------------------------------------------
+-- 2b. PERMISSÕES DA API (o mínimo necessário; as regras abaixo filtram as linhas)
+-- Funciona com ou sem a opção "liberar tabelas novas na API automaticamente".
+-- ---------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+revoke all on public.profiles, public.books, public.progress from anon, authenticated;
+grant select on public.books to anon, authenticated;
+grant insert, update, delete on public.books to authenticated;
+grant select, insert, update, delete on public.progress to authenticated;
+grant select on public.profiles to authenticated;
+
+-- ---------------------------------------------------------------------
 -- 3. REGRAS DE ACESSO (Row Level Security)
 -- O navegador fala direto com o banco, então estas regras SÃO a segurança.
 -- ---------------------------------------------------------------------
