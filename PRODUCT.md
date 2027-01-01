@@ -28,7 +28,7 @@ Instalável no celular (PWA) e funciona sem internet depois de aberto.
 
 ## Regras de negócio
 - Só o administrador publica. Leitores nunca veem livros particulares de outros.
-- Cada conta comum pode ter até 50 livros na nuvem; arquivos de até 20 MB, só texto.
+- Cada conta comum pode ter até 20 livros na nuvem; arquivos de até 10 MB, só texto (um livro de 2.000 páginas tem uns 4 MB).
 - Ao atualizar um livro, a posição do leitor é reencontrada pela frase em que ele estava.
 - Ao sair da conta, as cópias dos livros particulares são apagadas do aparelho.
 - Excluir a conta apaga e-mail, livros enviados e progresso.

@@ -6,7 +6,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
 
 const BUCKET = 'livros';
-export const TAMANHO_MAXIMO = 20 * 1024 * 1024; // igual ao limite do bucket
+export const TAMANHO_MAXIMO = 10 * 1024 * 1024; // igual ao limite do bucket
 
 let sb = null;          // cliente do Supabase
 let usuario = null;     // usuário logado (ou null)
@@ -19,7 +19,8 @@ export const ehAdmin = () => admin;
 // Carrega a biblioteca do Supabase só quando a nuvem está configurada
 export async function iniciar(aoMudarLogin) {
   if (!configurada()) return false;
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  // Biblioteca hospedada no próprio site, versão fixa (sem depender de CDN externo)
+  const { createClient } = await import('./vendor/supabase-2.121.0.js');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
@@ -49,13 +50,13 @@ function traduzir(erro) {
   const m = (erro?.message || '').toLowerCase();
   if (m.includes('invalid login')) return 'E-mail ou senha incorretos.';
   if (m.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';
-  if (m.includes('already registered') || m.includes('already been registered')) return 'Este e-mail já tem conta. Tente entrar.';
+  if (m.includes('already registered') || m.includes('already been registered')) return 'Não foi possível criar a conta com esse e-mail. Se você já tem conta, tente entrar ou use "Esqueci a senha".';
   if (m.includes('password should be') || m.includes('weak')) return 'Senha fraca: use pelo menos 8 caracteres.';
   if (m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
-  if (m.includes('limite de 50')) return 'Você atingiu o limite de 50 livros. Exclua algum para enviar outro.';
+  if (m.includes('limite de livros')) return 'Você atingiu o limite de 20 livros na nuvem. Exclua algum para enviar outro.';
   if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com a internet.';
   if (m.includes('row-level security') || m.includes('permission')) return 'Você não tem permissão para isso.';
-  if (m.includes('payload too large') || m.includes('exceeded')) return 'Arquivo grande demais (máximo 20 MB).';
+  if (m.includes('payload too large') || m.includes('exceeded')) return 'Arquivo grande demais (máximo 10 MB).';
   return 'Algo deu errado. Tente de novo em instantes.';
 }
 function checar({ data, error }) {

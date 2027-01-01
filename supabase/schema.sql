@@ -90,19 +90,27 @@ drop trigger if exists progress_touch on public.progress;
 create trigger progress_touch before insert or update on public.progress
   for each row execute function public.touch_updated_at();
 
--- Impede mudar o dono de um livro e limita quantos livros cada conta tem
--- (evita abuso do armazenamento grátis). Admin não tem limite.
+-- Caminho do arquivo sempre no formato <dono>/<id do livro>.txt
+-- (sem "../", sem nome inventado, sem apontar para pasta de outra pessoa)
+alter table public.books drop constraint if exists books_storage_path_formato;
+alter table public.books add constraint books_storage_path_formato check (
+  storage_path = owner_id::text || '/' || id::text || '.txt'
+);
+
+-- Impede trocar dono, id ou caminho do arquivo (trocar o caminho deixaria o
+-- arquivo antigo "órfão", fora do limite) e limita quantos livros cada conta
+-- tem, para ninguém encher o armazenamento grátis. Admin não tem limite.
 create or replace function public.books_guard()
 returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  if tg_op = 'UPDATE' and new.owner_id <> old.owner_id then
-    raise exception 'Não é permitido trocar o dono do livro.';
+  if tg_op = 'UPDATE' and (new.owner_id <> old.owner_id or new.id <> old.id or new.storage_path <> old.storage_path) then
+    raise exception 'Não é permitido trocar o dono, o id ou o arquivo do livro.';
   end if;
   if tg_op = 'INSERT' and not public.is_admin()
-     and (select count(*) from public.books b where b.owner_id = new.owner_id) >= 50 then
-    raise exception 'Limite de 50 livros por conta atingido.';
+     and (select count(*) from public.books b where b.owner_id = new.owner_id) >= 20 then
+    raise exception 'Limite de livros por conta atingido.';
   end if;
   return new;
 end;
@@ -110,6 +118,23 @@ $$;
 drop trigger if exists books_guard on public.books;
 create trigger books_guard before insert or update on public.books
   for each row execute function public.books_guard();
+
+-- Só deixa apagar o livro depois que o arquivo foi apagado
+-- (senão o arquivo ficaria órfão, ocupando espaço fora do limite)
+create or replace function public.books_delete_guard()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if exists (select 1 from storage.objects o where o.bucket_id = 'livros' and o.name = old.storage_path) then
+    raise exception 'Apague o arquivo do livro antes de apagar o livro.';
+  end if;
+  return old;
+end;
+$$;
+drop trigger if exists books_delete_guard on public.books;
+create trigger books_delete_guard before delete on public.books
+  for each row execute function public.books_delete_guard();
 
 -- Excluir a própria conta (LGPD). Apaga o usuário; livros, progresso e perfil
 -- vão junto (on delete cascade). Os arquivos são apagados pelo app antes,
@@ -191,9 +216,9 @@ create policy "progresso: só o próprio" on public.progress
 -- Bucket privado: nada é público por URL; o acesso segue as regras abaixo.
 -- ---------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('livros', 'livros', false, 20971520, array['text/plain'])   -- 20 MB, só texto
+values ('livros', 'livros', false, 10485760, array['text/plain'])   -- 10 MB, só texto
 on conflict (id) do update
-  set public = false, file_size_limit = 20971520, allowed_mime_types = array['text/plain'];
+  set public = false, file_size_limit = 10485760, allowed_mime_types = array['text/plain'];
 
 -- Ler o arquivo: se o livro é publicado ou é da pessoa
 drop policy if exists "arquivos: ler livros visíveis" on storage.objects;

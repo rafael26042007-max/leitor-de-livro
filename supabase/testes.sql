@@ -33,22 +33,22 @@ update public.profiles set is_admin = true where id = '00000000-0000-0000-0000-0
 
 -- ========== LEITOR 1 ==========
 set role authenticated; select set_config('request.jwt.claim.sub', :'R1', false);
-select tst.linhas($$insert into public.books (id,title,storage_path) values ('10000000-0000-0000-0000-000000000001','Particular R1','00000000-0000-0000-0000-000000000001/a.txt')$$, 1, 'R1 cria livro particular');
+select tst.linhas($$insert into public.books (id,title,storage_path) values ('10000000-0000-0000-0000-000000000001','Particular R1','00000000-0000-0000-0000-000000000001/10000000-0000-0000-0000-000000000001.txt')$$, 1, 'R1 cria livro particular');
 select tst.falha($$insert into public.books (title,storage_path,is_public) values ('X','00000000-0000-0000-0000-000000000001/b.txt',true)$$, 'R1 NÃO publica livro');
 select tst.falha($$insert into public.books (owner_id,title,storage_path) values ('00000000-0000-0000-0000-000000000002','X','00000000-0000-0000-0000-000000000002/c.txt')$$, 'R1 NÃO cria livro em nome de R2');
 select tst.falha($$insert into public.books (title,storage_path) values ('X','00000000-0000-0000-0000-000000000002/d.txt')$$, 'R1 NÃO usa pasta de R2');
 select tst.falha($$update public.books set is_public = true where id='10000000-0000-0000-0000-000000000001'$$, 'R1 NÃO publica o próprio livro depois');
 select tst.falha($$update public.books set owner_id='00000000-0000-0000-0000-000000000002' where id='10000000-0000-0000-0000-000000000001'$$, 'R1 NÃO troca o dono');
 select tst.linhas($$update public.profiles set is_admin = true$$, 0, 'R1 NÃO vira admin');
-select tst.linhas($$insert into storage.objects (bucket_id,name) values ('livros','00000000-0000-0000-0000-000000000001/a.txt')$$, 1, 'R1 envia arquivo do próprio livro');
+select tst.linhas($$insert into storage.objects (bucket_id,name) values ('livros','00000000-0000-0000-0000-000000000001/10000000-0000-0000-0000-000000000001.txt')$$, 1, 'R1 envia arquivo do próprio livro');
 select tst.falha($$insert into storage.objects (bucket_id,name) values ('livros','00000000-0000-0000-0000-00000000000a/z.txt')$$, 'R1 NÃO envia arquivo na pasta do admin');
 select tst.linhas($$insert into public.progress (book_id, position) values ('10000000-0000-0000-0000-000000000001', 7)$$, 1, 'R1 salva progresso no próprio livro');
 reset role;
 
 -- ========== ADMIN ==========
 set role authenticated; select set_config('request.jwt.claim.sub', :'A', false);
-select tst.linhas($$insert into public.books (id,title,storage_path,is_public) values ('20000000-0000-0000-0000-000000000001','Saga Livro 1','00000000-0000-0000-0000-00000000000a/saga1.txt',true)$$, 1, 'Admin publica livro');
-select tst.linhas($$insert into storage.objects (bucket_id,name) values ('livros','00000000-0000-0000-0000-00000000000a/saga1.txt')$$, 1, 'Admin envia arquivo do livro publicado');
+select tst.linhas($$insert into public.books (id,title,storage_path,is_public) values ('20000000-0000-0000-0000-000000000001','Saga Livro 1','00000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-000000000001.txt',true)$$, 1, 'Admin publica livro');
+select tst.linhas($$insert into storage.objects (bucket_id,name) values ('livros','00000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-000000000001.txt')$$, 1, 'Admin envia arquivo do livro publicado');
 select tst.linhas($$select * from public.books where id='10000000-0000-0000-0000-000000000001'$$, 0, 'Admin NÃO vê livro particular de R1');
 select tst.linhas($$select * from public.progress$$, 0, 'Admin NÃO vê progresso de R1');
 reset role;
@@ -60,7 +60,7 @@ select tst.linhas($$select * from storage.objects$$, 1, 'R2 lê só o arquivo pu
 select tst.linhas($$update public.books set title='hack' where id='10000000-0000-0000-0000-000000000001'$$, 0, 'R2 NÃO altera livro de R1');
 select tst.linhas($$update public.books set title='hack' where id='20000000-0000-0000-0000-000000000001'$$, 0, 'R2 NÃO altera livro publicado do admin');
 select tst.linhas($$delete from public.books where id='20000000-0000-0000-0000-000000000001'$$, 0, 'R2 NÃO apaga livro do admin');
-select tst.linhas($$delete from storage.objects where name='00000000-0000-0000-0000-00000000000a/saga1.txt'$$, 0, 'R2 NÃO apaga arquivo do admin');
+select tst.linhas($$delete from storage.objects where name='00000000-0000-0000-0000-00000000000a/20000000-0000-0000-0000-000000000001.txt'$$, 0, 'R2 NÃO apaga arquivo do admin');
 select tst.linhas($$select * from public.progress$$, 0, 'R2 NÃO vê progresso de R1');
 select tst.falha($$insert into public.progress (book_id, position) values ('10000000-0000-0000-0000-000000000001', 1)$$, 'R2 NÃO cria progresso em livro particular de R1');
 select tst.falha($$insert into public.progress (user_id, book_id, position) values ('00000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001', 1)$$, 'R2 NÃO grava progresso em nome de R1');
@@ -78,10 +78,11 @@ reset role;
 
 -- ========== LIMITE DE 50 LIVROS ==========
 set role authenticated; select set_config('request.jwt.claim.sub', :'R1', false);
-do $$ begin for i in 2..50 loop
-  insert into public.books (title, storage_path) values ('L'||i, '00000000-0000-0000-0000-000000000001/l'||i||'.txt');
+do $$ declare v uuid; begin for i in 2..20 loop
+  v := gen_random_uuid();
+  insert into public.books (id, title, storage_path) values (v, 'L'||i, '00000000-0000-0000-0000-000000000001/' || v || '.txt');
 end loop; end $$;
-select tst.falha($$insert into public.books (title,storage_path) values ('L51','00000000-0000-0000-0000-000000000001/l51.txt')$$, 'R1 NÃO passa de 50 livros');
+select tst.falha($$insert into public.books (id, title,storage_path) values ('10000000-0000-0000-0000-000000000099','L21','00000000-0000-0000-0000-000000000001/10000000-0000-0000-0000-000000000099.txt')$$, 'R1 NÃO passa de 20 livros');
 reset role;
 
 -- ========== EXCLUIR CONTA ==========

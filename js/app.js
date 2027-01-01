@@ -4,6 +4,14 @@
 // =====================================================================
 import * as nuvem from './nuvem.js';
 
+// Proteção contra clickjacking: o app não funciona dentro de um <iframe> de outro site
+// (o GitHub Pages não deixa enviar o cabeçalho frame-ancestors).
+if (window.top !== window.self) {
+  try { window.top.location = window.self.location.href; }
+  catch (e) { document.body.innerHTML = '<p style="padding:24px;font-family:sans-serif">Abra o Leitor de Livro no endereço oficial: <a href="https://rafael26042007-max.github.io/leitor-de-livro/" target="_top">rafael26042007-max.github.io/leitor-de-livro</a></p>'; }
+  throw new Error('Leitor de Livro carregado dentro de um frame');
+}
+
 // =====================================================================
 // ESTADO
 // =====================================================================
@@ -645,7 +653,7 @@ let livroParaAtualizar = null;
 function lerArquivo(arq) {
   return new Promise((resolve, reject) => {
     if (!/\.(txt|md|markdown)$/i.test(arq.name)) return reject(new Error('Use um arquivo .txt ou .md.'));
-    if (arq.size > nuvem.TAMANHO_MAXIMO) return reject(new Error('Arquivo grande demais (máximo 20 MB).'));
+    if (arq.size > nuvem.TAMANHO_MAXIMO) return reject(new Error('Arquivo grande demais (máximo 10 MB).'));
     const leitor = new FileReader();
     leitor.onload = () => { try { const t = String(leitor.result); validarTexto(t); resolve(t); } catch (e) { reject(e); } };
     leitor.onerror = () => reject(new Error('Não consegui ler esse arquivo.'));

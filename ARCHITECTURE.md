@@ -10,7 +10,7 @@ Navegador (GitHub Pages, arquivos estáticos)
  ├─ sw.js             service worker: app offline (não guarda respostas da API)
  └─ IndexedDB         livros do aparelho + cópia dos livros da nuvem + posição
         │
-        ▼  HTTPS (supabase-js via cdn.jsdelivr.net)
+        ▼  HTTPS (supabase-js 2.121.0 hospedado em js/vendor/, sem CDN)
 Supabase
  ├─ Auth              e-mail + senha (hash, sessões, recuperação)
  ├─ Postgres          profiles, books, progress  ← Row Level Security
@@ -28,8 +28,10 @@ do banco (`supabase/schema.sql`) são a segurança**. Esconder botões no app é
 | `progress` | user_id, book_id, position, sentence | só a própria pessoa, e só em livros que pode ver |
 | `storage.objects` (bucket `livros`) | `<owner_id>/<book_id>.txt` | ler: segue o livro; gravar/apagar: só na própria pasta |
 
-Proteções extras no banco: dono do livro não pode ser trocado; limite de 50 livros por conta
-(admin sem limite); bucket aceita só `text/plain` até 20 MB; `updated_at` é definido pelo banco.
+Proteções extras no banco: dono, id e caminho do arquivo não podem ser trocados; o caminho é
+sempre `<dono>/<id>.txt`; o livro só pode ser apagado depois do arquivo (sem arquivos órfãos fora
+da cota); limite de 20 livros por conta (admin sem limite); bucket aceita só `text/plain` até 10 MB;
+`updated_at` é definido pelo banco.
 
 ## Fluxos
 - **Abrir livro da nuvem:** busca metadados → se a cópia local está na mesma `version`, usa ela;
@@ -42,11 +44,15 @@ Proteções extras no banco: dono do livro não pode ser trocado; limite de 50 l
 - **Sair:** apaga do aparelho as cópias de livros particulares da nuvem.
 
 ## Segurança (medidas implementadas)
-- Autorização por Row Level Security em todas as tabelas e no Storage (33 testes automatizados).
+- Autorização por Row Level Security em todas as tabelas e no Storage: 33 testes de funcionamento
+  (`supabase/testes.sql`) e 40 ataques bloqueados (`supabase/ataques.sql`).
 - Login, hash de senha, sessão e limite de tentativas pelo Supabase Auth.
 - Só a chave pública (anon/publishable) no front; nenhuma chave secreta no repositório.
-- Content-Security-Policy por `<meta>` limitando scripts a este site e ao jsDelivr, conexões ao
-  Supabase.
+- Content-Security-Policy por `<meta>`: scripts só deste site (nenhum script inline ou de CDN),
+  conexões só ao Supabase.
+- Biblioteca do Supabase com versão fixa e hospedada no site (sem risco de CDN trocado); `npm audit`
+  sem vulnerabilidades na versão 2.121.0.
+- Proteção contra clickjacking em JS (o app se recusa a rodar dentro de iframe de outro site).
 - Texto dos livros e títulos inseridos com `textContent` (sem `innerHTML` com dados do usuário).
 - Upload validado no app (extensão, tamanho, conteúdo de texto) e no bucket (tipo e tamanho).
 - Service worker não guarda respostas da API (dados particulares não ficam no cache).
@@ -57,6 +63,8 @@ Proteções extras no banco: dono do livro não pode ser trocado; limite de 50 l
   ```
   psql -d teste -f supabase/stubs.sql -f supabase/schema.sql -f supabase/testes.sql
   ```
+- `supabase/ataques.sql`: 40 tentativas de invasão (virar admin, ler dados de outros, burlar a cota,
+  injeção, dados gigantes). Mesmo comando, trocando o último arquivo. "OK" = bloqueado.
 - Fluxos do app (modo local e nuvem com Supabase simulado) testados com Playwright durante o
   desenvolvimento.
 
