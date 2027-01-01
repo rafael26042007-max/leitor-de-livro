@@ -23,12 +23,28 @@ Com conta, seus livros e onde você parou ficam salvos em todos os seus aparelho
 - **Livros atualizados:** quando o autor troca o texto (capítulos novos), os leitores recebem a
   versão nova e continuam na mesma frase.
 - Instalável na tela inicial e abre sem internet (os livros já abertos ficam salvos).
+- **Aviso de versão nova** do app, com a lista do que mudou e o botão Atualizar.
 - Atalhos no computador: Espaço toca/pausa, ← → frase, Shift + ← → capítulo.
 
 ## Ligar a nuvem
 
 Enquanto o `config.js` estiver vazio, o app funciona só no modo local. Para ativar login,
 biblioteca na nuvem e publicação, siga o **[passo a passo do Supabase](SUPABASE.md)**.
+
+## Publicar uma versão nova do app
+
+O app usa a versão instalada até a pessoa tocar em **Atualizar**. Por isso, **toda mudança
+no app precisa de um número de versão novo**, senão ninguém recebe a mudança:
+
+```
+python nova-versao.py 1.6.0 "O que mudou" "Outra novidade"
+git add -A && git commit -m "Versão 1.6.0" && git push
+```
+
+Em até 30 minutos (ou na hora, se a pessoa voltar para o app), aparece o aviso
+**"Versão 1.6.0 disponível"** com as novidades. Em **⚙️ Ajustes** dá para ver a versão em uso e
+tocar em **Procurar atualização**. Livros novos ou atualizados **não** precisam disso: eles
+aparecem sozinhos na biblioteca.
 
 ## Instalar no celular (Android/Chrome)
 

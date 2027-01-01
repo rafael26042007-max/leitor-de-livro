@@ -199,6 +199,19 @@
   .ok { color: #2e7d32; font-size: 14px; margin: 0; }
   body.escuro .ok { color: #81c784; }
   .pequeno { font-size: 12px; color: var(--muted); margin: 0; }
+
+  /* ===================== AVISO DE VERSÃO NOVA ===================== */
+  #avisoAtualizacao {
+    position: fixed; left: 12px; right: 12px; bottom: 150px; z-index: 20;
+    max-width: 520px; margin: 0 auto; padding: 14px 16px;
+    background: var(--paper); color: var(--ink);
+    border: 1px solid var(--accent); border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(0,0,0,.25);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  #avisoAtualizacao h2 { font-size: 15px; margin: 0; }
+  #avisoAtualizacao ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  #avisoAtualizacao .linha-botoes { display: flex; gap: 8px; justify-content: flex-end; }
   .caixa p { margin: 0; }
   .separador { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
   .bloco-admin { display: flex; flex-direction: column; gap: var(--space-2); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
@@ -250,6 +263,10 @@
     <button id="btnColar">📋 Colar texto</button>
   </div>
   <p class="dica">Atalhos no computador: Espaço toca/pausa · ← → frase · Shift + ← → capítulo.</p>
+  <div class="linha">
+    <span class="dica" id="versaoApp">Versão —</span>
+    <button id="btnProcurarAtualizacao">Procurar atualização</button>
+  </div>
 </section>
 
 <!-- =================== TEXTO =================== -->
@@ -262,6 +279,16 @@
     </div>
   </article>
 </main>
+
+<!-- =================== AVISO DE VERSÃO NOVA =================== -->
+<div id="avisoAtualizacao" role="alertdialog" aria-labelledby="avisoTitulo" hidden>
+  <h2 id="avisoTitulo">✨ Nova versão do app disponível</h2>
+  <ul id="avisoNovidades"></ul>
+  <div class="linha-botoes">
+    <button id="btnDepois">Depois</button>
+    <button id="btnAtualizar" class="primario">Atualizar agora</button>
+  </div>
+</div>
 
 <!-- =================== CONTROLES =================== -->
 <footer>

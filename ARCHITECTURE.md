@@ -7,7 +7,8 @@ Navegador (GitHub Pages, arquivos estáticos)
  ├─ js/app.js         leitura, biblioteca, conta, sincronização
  ├─ js/nuvem.js       única parte que fala com o Supabase
  ├─ config.js         URL e chave pública do Supabase (vazio = modo local)
- ├─ sw.js             service worker: app offline (não guarda respostas da API)
+ ├─ sw.js             service worker: app offline, versão (VERSAO) e aviso de atualização
+ ├─ novidades.json    o que mudou em cada versão (mostrado no aviso)
  └─ IndexedDB         livros do aparelho + cópia dos livros da nuvem + posição
         │
         ▼  HTTPS (supabase-js 2.121.0 hospedado em js/vendor/, sem CDN)
@@ -67,6 +68,15 @@ da cota); limite de 20 livros por conta (admin sem limite); bucket aceita só `t
   injeção, dados gigantes). Mesmo comando, trocando o último arquivo. "OK" = bloqueado.
 - Fluxos do app (modo local e nuvem com Supabase simulado) testados com Playwright durante o
   desenvolvimento.
+
+## Atualização do app
+- O service worker guarda os arquivos da versão instalada e serve deles (o app não muda no meio
+  do uso). `novidades.json` sempre vem da internet.
+- Uma versão nova (mudou `VERSAO` em `sw.js`) é baixada em segundo plano e **fica esperando**.
+  O app mostra o aviso; ao tocar em **Atualizar**, a posição é salva, o service worker novo
+  assume (`skipWaiting`) e a página recarrega.
+- O app procura versão nova a cada 30 min e ao voltar para a tela. `nova-versao.py` aumenta o
+  número e escreve as novidades.
 
 ## Rollback
 - App: `git revert <commit>` e push (GitHub Pages republica em 1–2 min).

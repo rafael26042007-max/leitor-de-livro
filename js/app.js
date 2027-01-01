@@ -1005,10 +1005,95 @@ document.addEventListener('visibilitychange', async () => {
   const ultimo = ler('livro:ultimo');
   if (ultimo) { try { await abrirRegistroLocal(ultimo); } catch (e) {} }
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  iniciarAtualizacoes();
 })();
+
+// =====================================================================
+// ATUALIZAÇÃO DO APP
+// O service worker baixa a versão nova em segundo plano e espera.
+// Aqui mostramos o aviso; a troca só acontece quando a pessoa toca em "Atualizar".
+// =====================================================================
+let registroSW = null;
+let trabalhadorNovo = null;
+let atualizando = false;
+
+async function iniciarAtualizacoes() {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+    el('versaoApp').textContent = 'Versão ' + ((await lerNovidades())?.versao || '—');
+    return;
+  }
+  try { registroSW = await navigator.serviceWorker.register('sw.js'); }
+  catch (e) { return; }
+
+  // Versão em uso (pergunta ao service worker que controla a página)
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data?.versao) el('versaoApp').textContent = 'Versão ' + e.data.versao;
+  });
+  navigator.serviceWorker.controller?.postMessage('VERSAO');
+  if (!navigator.serviceWorker.controller) el('versaoApp').textContent = 'Versão ' + ((await lerNovidades())?.versao || '—');
+
+  // Já tem uma versão nova esperando?
+  if (registroSW.waiting && navigator.serviceWorker.controller) mostrarAviso(registroSW.waiting);
+  registroSW.addEventListener('updatefound', () => {
+    const novo = registroSW.installing;
+    novo?.addEventListener('statechange', () => {
+      if (novo.state === 'installed' && navigator.serviceWorker.controller) mostrarAviso(novo);
+    });
+  });
+
+  // Quando a versão nova assume, recarrega a página (só se a pessoa pediu)
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (atualizando) location.reload();
+  });
+
+  // Procura versão nova a cada 30 min e quando a pessoa volta para o app
+  setInterval(() => registroSW.update().catch(() => {}), 30 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') registroSW.update().catch(() => {});
+  });
+}
+
+async function lerNovidades() {
+  try {
+    const r = await fetch('novidades.json?t=' + Date.now(), { cache: 'no-store' });
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; }
+}
+
+async function mostrarAviso(trabalhador) {
+  trabalhadorNovo = trabalhador;
+  const lista = el('avisoNovidades');
+  lista.innerHTML = '';
+  const nov = await lerNovidades();
+  if (nov?.versao) el('avisoTitulo').textContent = '✨ Versão ' + nov.versao + ' disponível';
+  for (const item of (nov?.itens || []).slice(0, 5)) lista.append(criar('li', { text: item }));
+  lista.hidden = !lista.children.length;
+  el('avisoAtualizacao').hidden = false;
+}
+
+el('btnAtualizar').onclick = () => {
+  if (!trabalhadorNovo) { location.reload(); return; }
+  // Guarda onde parou antes de recarregar
+  pararLeitura();
+  guardarPosicao(true);
+  atualizando = true;
+  el('btnAtualizar').disabled = true;
+  el('btnAtualizar').textContent = 'Atualizando…';
+  setTimeout(() => trabalhadorNovo.postMessage('ATUALIZAR'), 800);
+  // Se por algum motivo a troca não acontecer, recarrega mesmo assim
+  setTimeout(() => location.reload(), 4000);
+};
+el('btnDepois').onclick = () => { el('avisoAtualizacao').hidden = true; };
+
+el('btnProcurarAtualizacao').onclick = async () => {
+  if (!registroSW) { el('status').textContent = 'Atualização automática não disponível neste navegador.'; return; }
+  el('status').textContent = 'Procurando atualização…';
+  try { await registroSW.update(); } catch (e) { el('status').textContent = 'Sem internet para procurar atualização.'; return; }
+  setTimeout(() => {
+    if (registroSW.waiting || registroSW.installing) { el('status').textContent = 'Versão nova encontrada!'; if (registroSW.waiting) mostrarAviso(registroSW.waiting); }
+    else el('status').textContent = 'Você já está na versão mais nova.';
+  }, 1500);
+};
 
 // Para testes automatizados
 window.__leitor = { get frases() { return frases; }, get capitulos() { return capitulos; }, get atual() { return atual; }, get livro() { return livro; }, abrirLocal, pararLeitura };
