@@ -185,20 +185,23 @@
   .acoes-livro { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 auto; }
   dialog a, footer a { color: var(--accent); }
   .acoes-livro button { font-size: 13px; padding: 6px 9px; min-height: 36px; }
-  form.caixa { display: flex; flex-direction: column; gap: var(--space-3); padding: 16px; }
-  form.caixa label { font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
-  form.caixa input[type=email], form.caixa input[type=password], form.caixa input[type=text], form.caixa textarea {
+  .caixa { display: flex; flex-direction: column; gap: var(--space-3); padding: 16px; }
+  .caixa label { font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+  .caixa input[type=email], .caixa input[type=password], .caixa input[type=text], .caixa textarea {
     font: inherit; font-size: 16px; color: var(--ink); background: var(--bg);
     border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px;
   }
-  form.caixa .marcar { flex-direction: row; align-items: center; gap: 8px; }
-  form.caixa .linha-botoes { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
+  .caixa .marcar { flex-direction: row; align-items: center; gap: 8px; }
+  .caixa .linha-botoes { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
   .link { border: none; padding: 4px 0; color: var(--accent); text-decoration: underline; min-height: 0; background: none; }
   .erro { color: #b3261e; font-size: 14px; margin: 0; }
   body.escuro .erro { color: #ff8a80; }
   .ok { color: #2e7d32; font-size: 14px; margin: 0; }
   body.escuro .ok { color: #81c784; }
   .pequeno { font-size: 12px; color: var(--muted); margin: 0; }
+  .caixa p { margin: 0; }
+  .separador { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
+  .bloco-admin { display: flex; flex-direction: column; gap: var(--space-2); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 </style>
 </head>
 <body>
@@ -341,16 +344,21 @@
 
   <!-- Logado -->
   <div class="caixa" id="painelLogado" hidden>
-    <div class="caixa" style="padding:0">
-      <p>Entrou como <b id="contaQuem"></b> <span class="selo" id="seloAdmin" hidden>admin</span></p>
-      <div class="linha-botoes"><button type="button" id="btnSair">Sair</button></div>
-      <hr style="border:none;border-top:1px solid var(--line);width:100%">
-      <p class="pequeno">Excluir a conta apaga seus livros enviados e seu progresso, sem volta.</p>
-      <label id="linhaConfirmaExcluir" hidden>Digite EXCLUIR para confirmar <input type="text" id="confirmaExcluir" autocomplete="off"></label>
-      <p class="erro" id="excluirErro" role="alert"></p>
-      <div class="linha-botoes"><button type="button" class="excluir" id="btnExcluirConta">Excluir minha conta</button></div>
-      <p class="pequeno"><a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
+    <p>Entrou como <b id="contaQuem"></b> <span class="selo" id="seloAdmin" hidden>admin</span></p>
+
+    <div class="bloco-admin" id="blocoAdmin" hidden>
+      <p><b>Publicar para os leitores</b></p>
+      <p class="pequeno">Escolha um arquivo .txt ou .md. Ele aparece na aba Publicados para qualquer pessoa, mesmo sem conta.</p>
+      <div class="linha-botoes"><button type="button" class="primario" id="btnPublicarConta">➕ Publicar livro</button></div>
     </div>
+
+    <div class="linha-botoes"><button type="button" id="btnSair">Sair</button></div>
+    <hr class="separador">
+    <p class="pequeno">Excluir a conta apaga seus livros enviados e seu progresso, sem volta.</p>
+    <label id="linhaConfirmaExcluir" hidden>Digite EXCLUIR para confirmar <input type="text" id="confirmaExcluir" autocomplete="off"></label>
+    <p class="erro" id="excluirErro" role="alert"></p>
+    <div class="linha-botoes"><button type="button" class="excluir" id="btnExcluirConta">Excluir minha conta</button></div>
+    <p class="pequeno"><a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
   </div>
 </dialog>
 

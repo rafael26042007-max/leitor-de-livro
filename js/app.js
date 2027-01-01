@@ -529,7 +529,7 @@ async function mostrarBiblioteca(aba) {
   mensagemLista('Carregando…');
 
   try {
-    if (abaAtual === 'publicados') await listarPublicados();
+    if (abaAtual === 'publicados') await listarPublicados(acoes);
     else if (abaAtual === 'meus') await listarMeus(acoes);
     else await listarAparelho();
   } catch (e) {
@@ -546,11 +546,12 @@ function pctDe(reg) {
   return reg?.total > 1 ? Math.round(((reg.posicao || 0) / (reg.total - 1)) * 100) : 0;
 }
 
-async function listarPublicados() {
+async function listarPublicados(acoes) {
+  if (nuvem.ehAdmin()) acoes.append(criar('button', { class: 'primario', text: '➕ Publicar livro', onclick: publicarLivro }));
   const [livros, copias] = await Promise.all([nuvem.livrosPublicados(), copiasNuvem()]);
   const lista = el('listaLivros');
   lista.innerHTML = '';
-  if (!livros.length) return mensagemLista('Nenhum livro publicado ainda.');
+  if (!livros.length) return mensagemLista(nuvem.ehAdmin() ? 'Nenhum livro publicado ainda. Toque em ➕ Publicar livro.' : 'Nenhum livro publicado ainda.');
   for (const l of livros) {
     const copia = copias.get(l.id);
     const selos = [];
@@ -649,6 +650,7 @@ async function listarAparelho() {
 // ENVIAR E ATUALIZAR LIVROS
 // =====================================================================
 let livroParaAtualizar = null;
+let publicarPendente = false; // veio do botão "Publicar livro": já marca a opção
 
 function lerArquivo(arq) {
   return new Promise((resolve, reject) => {
@@ -659,6 +661,13 @@ function lerArquivo(arq) {
     leitor.onerror = () => reject(new Error('Não consegui ler esse arquivo.'));
     leitor.readAsText(arq, 'UTF-8');
   });
+}
+
+function publicarLivro() {
+  publicarPendente = true;
+  if (el('biblioteca').open) el('biblioteca').close();
+  if (el('dlgConta').open) el('dlgConta').close();
+  el('arquivo').click();
 }
 
 function escolherArquivoPara(meta) {
@@ -672,10 +681,11 @@ function abrirFormularioEnvio(texto, nome, idLocal = null) {
   el('enviarTitulo').value = nome;
   el('enviarAutor').value = '';
   el('enviarDescricao').value = '';
-  el('enviarPublico').checked = false;
+  el('enviarPublico').checked = nuvem.ehAdmin() && publicarPendente;
+  publicarPendente = false;
   el('linhaPublicar').hidden = !nuvem.ehAdmin();
+  atualizarRotuloEnvio();
   el('enviarErro').textContent = '';
-  el('enviarSoAparelho').hidden = Boolean(idLocal);
   el('enviarOk').disabled = false;
   el('dlgEnviar').showModal();
 }
@@ -711,6 +721,14 @@ el('formEnviar').addEventListener('submit', async e => {
   }
 });
 
+function atualizarRotuloEnvio() {
+  const publicar = el('enviarPublico').checked;
+  el('tituloEnviar').textContent = publicar ? 'Publicar livro' : 'Enviar livro';
+  el('enviarOk').textContent = publicar ? 'Publicar' : 'Enviar para a nuvem';
+  el('enviarSoAparelho').hidden = publicar || Boolean(arquivoPendente?.idLocal);
+}
+el('enviarPublico').addEventListener('change', atualizarRotuloEnvio);
+
 el('enviarSoAparelho').onclick = () => {
   if (!arquivoPendente) return;
   el('dlgEnviar').close();
@@ -721,7 +739,7 @@ el('enviarSoAparelho').onclick = () => {
 el('arquivo').onchange = async e => {
   const arq = e.target.files[0];
   e.target.value = '';
-  if (!arq) { livroParaAtualizar = null; return; }
+  if (!arq) { livroParaAtualizar = null; publicarPendente = false; return; }
   const nome = arq.name.replace(/\.(txt|md|markdown)$/i, '');
   let texto;
   try { texto = await lerArquivo(arq); }
@@ -758,7 +776,7 @@ function abrirConta() {
   el('contaErro').textContent = ''; el('contaOk').textContent = '';
   el('excluirErro').textContent = '';
   el('linhaConfirmaExcluir').hidden = true; el('confirmaExcluir').value = '';
-  if (u) { el('contaQuem').textContent = u.email; el('seloAdmin').hidden = !nuvem.ehAdmin(); }
+  if (u) { el('contaQuem').textContent = u.email; el('seloAdmin').hidden = !nuvem.ehAdmin(); el('blocoAdmin').hidden = !nuvem.ehAdmin(); }
   if (!el('dlgConta').open) el('dlgConta').showModal();
 }
 
@@ -813,6 +831,8 @@ el('formNovaSenha').addEventListener('submit', async e => {
     el('status').textContent = 'Senha alterada.';
   } catch (err) { el('novaSenhaErro').textContent = err.message; }
 });
+
+el('btnPublicarConta').onclick = publicarLivro;
 
 el('btnSair').onclick = async () => {
   try { await nuvem.sair(); } catch (e) {}
