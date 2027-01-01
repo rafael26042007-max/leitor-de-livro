@@ -2,6 +2,8 @@
 
 App web que abre um livro e lê em voz alta, frase por frase, com a voz em português do próprio aparelho.
 
+**👉 [Abrir o Leitor de Livro](https://rafael26042007-max.github.io/leitor-de-livro/)**
+
 ## O que ele faz
 
 - Abre arquivos **.txt** ou **.md**, ou texto colado.
@@ -19,7 +21,7 @@ App web que abre um livro e lê em voz alta, frase por frase, com a voz em portu
 1. No repositório, abra **Settings → Pages**.
 2. Em **Source**, escolha **Deploy from a branch**, a branch **main** e a pasta **/ (root)**. Salve.
 3. Depois de 1 ou 2 minutos, o app fica em:
-   `https://rafael26042007-max.github.io/leitor-de-livro/`
+   [rafael26042007-max.github.io/leitor-de-livro](https://rafael26042007-max.github.io/leitor-de-livro/)
 
 ### Instalar no celular (Android/Chrome)
 
