@@ -1,0 +1,66 @@
+# Arquitetura — Leitor de Livro
+
+## Visão geral
+```
+Navegador (GitHub Pages, arquivos estáticos)
+ ├─ index.html        tela e estilos
+ ├─ js/app.js         leitura, biblioteca, conta, sincronização
+ ├─ js/nuvem.js       única parte que fala com o Supabase
+ ├─ config.js         URL e chave pública do Supabase (vazio = modo local)
+ ├─ sw.js             service worker: app offline (não guarda respostas da API)
+ └─ IndexedDB         livros do aparelho + cópia dos livros da nuvem + posição
+        │
+        ▼  HTTPS (supabase-js via cdn.jsdelivr.net)
+Supabase
+ ├─ Auth              e-mail + senha (hash, sessões, recuperação)
+ ├─ Postgres          profiles, books, progress  ← Row Level Security
+ └─ Storage           bucket privado "livros" (um .txt por livro) ← políticas
+```
+
+Não existe servidor próprio: o navegador fala direto com o Supabase, então **as regras de acesso
+do banco (`supabase/schema.sql`) são a segurança**. Esconder botões no app é só interface.
+
+## Dados
+| Tabela | Campos principais | Quem acessa |
+|---|---|---|
+| `profiles` | id, is_admin | só a própria pessoa lê; ninguém altera pelo app |
+| `books` | owner_id, title, author, is_public, storage_path, version | publicados: todos; particulares: o dono. Publicar: só admin |
+| `progress` | user_id, book_id, position, sentence | só a própria pessoa, e só em livros que pode ver |
+| `storage.objects` (bucket `livros`) | `<owner_id>/<book_id>.txt` | ler: segue o livro; gravar/apagar: só na própria pasta |
+
+Proteções extras no banco: dono do livro não pode ser trocado; limite de 50 livros por conta
+(admin sem limite); bucket aceita só `text/plain` até 20 MB; `updated_at` é definido pelo banco.
+
+## Fluxos
+- **Abrir livro da nuvem:** busca metadados → se a cópia local está na mesma `version`, usa ela;
+  senão baixa o arquivo → posição = a mais recente entre aparelho e nuvem → realinha pela frase.
+- **Salvar posição:** aparelho a cada 2 s, nuvem a cada 5 s, e na hora ao pausar ou sair do app.
+- **Atualizar livro:** sobe o arquivo novo (mesmo caminho) → `version + 1` → leitores baixam na
+  próxima abertura e veem o selo "Atualizado".
+- **Excluir conta:** app apaga os arquivos pela API de Storage → RPC `delete_my_account` apaga o
+  usuário → `on delete cascade` leva perfil, livros e progresso.
+- **Sair:** apaga do aparelho as cópias de livros particulares da nuvem.
+
+## Segurança (medidas implementadas)
+- Autorização por Row Level Security em todas as tabelas e no Storage (33 testes automatizados).
+- Login, hash de senha, sessão e limite de tentativas pelo Supabase Auth.
+- Só a chave pública (anon/publishable) no front; nenhuma chave secreta no repositório.
+- Content-Security-Policy por `<meta>` limitando scripts a este site e ao jsDelivr, conexões ao
+  Supabase.
+- Texto dos livros e títulos inseridos com `textContent` (sem `innerHTML` com dados do usuário).
+- Upload validado no app (extensão, tamanho, conteúdo de texto) e no bucket (tipo e tamanho).
+- Service worker não guarda respostas da API (dados particulares não ficam no cache).
+
+## Testes
+- `supabase/testes.sql`: regras de acesso. Rodam num Postgres local com `supabase/stubs.sql`
+  (imitação mínima de `auth` e `storage`):
+  ```
+  psql -d teste -f supabase/stubs.sql -f supabase/schema.sql -f supabase/testes.sql
+  ```
+- Fluxos do app (modo local e nuvem com Supabase simulado) testados com Playwright durante o
+  desenvolvimento.
+
+## Rollback
+- App: `git revert <commit>` e push (GitHub Pages republica em 1–2 min).
+- Banco: `schema.sql` só cria/recria; para desfazer uma mudança de regra, rode de novo a versão
+  anterior do arquivo pelo SQL Editor.

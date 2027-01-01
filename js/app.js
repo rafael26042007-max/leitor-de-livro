@@ -1,0 +1,986 @@
+// =====================================================================
+// LEITOR DE LIVRO — lógica do app
+// Leitura em voz alta, biblioteca (aparelho + nuvem), login e sincronização.
+// =====================================================================
+import * as nuvem from './nuvem.js';
+
+// =====================================================================
+// ESTADO
+// =====================================================================
+const sintese = window.speechSynthesis;
+const el = id => document.getElementById(id);
+const PALAVRAS_POR_MINUTO = 160; // média aproximada de leitura em voz alta a 1,0×
+
+let frases = [];      // [{texto, span, palavras}]
+let capitulos = [];   // [{titulo, inicio}]
+let acumulado = [];   // acumulado[i] = palavras antes da frase i
+let atual = 0;
+let tocando = false;
+let vozes = [];
+let travaTela = null;
+
+// Livro aberto: tipo 'local' (só no aparelho) ou 'nuvem'
+let livro = { tipo: null, id: '', nuvemId: null, nome: '' };
+let salvarLocalTimeout = null;
+let salvarNuvemTimeout = null;
+
+// Timer para dormir
+let timerFim = 0;
+let timerCapitulo = false;
+
+// Arquivo escolhido esperando o formulário de envio
+let arquivoPendente = null;
+let abaAtual = 'publicados';
+
+// =====================================================================
+// PREFERÊNCIAS (localStorage, protegido)
+// =====================================================================
+function salvar(chave, valor) { try { localStorage.setItem(chave, valor); } catch (e) {} }
+function ler(chave) { try { return localStorage.getItem(chave); } catch (e) { return null; } }
+function apagar(chave) { try { localStorage.removeItem(chave); } catch (e) {} }
+
+// =====================================================================
+// CÓPIA NO APARELHO (IndexedDB)
+// Livros locais e cópia dos livros da nuvem (para abrir rápido e sem internet).
+// =====================================================================
+let bancoPromessa = null;
+function banco() {
+  if (bancoPromessa) return bancoPromessa;
+  bancoPromessa = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('sem IndexedDB'));
+    const pedido = indexedDB.open('leitor-de-livro', 1);
+    pedido.onupgradeneeded = () => pedido.result.createObjectStore('livros', { keyPath: 'id' });
+    pedido.onsuccess = () => resolve(pedido.result);
+    pedido.onerror = () => reject(pedido.error);
+  });
+  return bancoPromessa;
+}
+async function bdOperacao(modo, fn) {
+  const db = await banco();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('livros', modo);
+    const req = fn(tx.objectStore('livros'));
+    tx.oncomplete = () => resolve(req && req.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const bdPegar = id => bdOperacao('readonly', s => s.get(id));
+const bdTodos = () => bdOperacao('readonly', s => s.getAll());
+const bdSalvar = reg => bdOperacao('readwrite', s => s.put(reg));
+const bdExcluir = id => bdOperacao('readwrite', s => s.delete(id));
+
+function gerarId(nome, texto) {
+  let h = 0;
+  const amostra = texto.slice(0, 2000) + texto.slice(-2000);
+  for (let i = 0; i < amostra.length; i++) h = (h * 31 + amostra.charCodeAt(i)) | 0;
+  return nome + '|' + texto.length + '|' + h;
+}
+
+// Salva onde parou: no aparelho (a cada 2 s) e na nuvem (a cada 5 s)
+function guardarPosicao(imediato = false) {
+  if (!livro.id) return;
+  salvar('livro:ultimo', livro.id);
+  const pos = atual, frase = frases[atual]?.texto || '', total = frases.length;
+
+  clearTimeout(salvarLocalTimeout);
+  salvarLocalTimeout = setTimeout(async () => {
+    try {
+      const reg = await bdPegar(livro.id);
+      if (reg) { reg.posicao = pos; reg.frase = frase; reg.total = total; reg.salvo = Date.now(); reg.aberto = Date.now(); await bdSalvar(reg); }
+    } catch (e) {}
+  }, imediato ? 0 : 2000);
+
+  if (livro.tipo === 'nuvem' && nuvem.usuarioAtual()) {
+    clearTimeout(salvarNuvemTimeout);
+    const id = livro.nuvemId;
+    salvarNuvemTimeout = setTimeout(() => {
+      nuvem.salvarProgresso(id, pos, frase, total).catch(() => {});
+    }, imediato ? 0 : 5000);
+  }
+}
+
+// =====================================================================
+// MONTAR O LIVRO A PARTIR DO TEXTO
+// =====================================================================
+function dividirFrases(paragrafo) {
+  if (window.Intl && Intl.Segmenter) {
+    const seg = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
+    return [...seg.segment(paragrafo)].map(s => s.segment.trim()).filter(Boolean);
+  }
+  return paragrafo.match(/[^.!?…]+[.!?…]+["”»)]*|[^.!?…]+$/g)?.map(s => s.trim()).filter(Boolean) || [];
+}
+
+function limparMarkdown(t) {
+  return t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1')
+          .replace(/(^|\s)[*_](\S.*?\S|\S)[*_](?=\s|$|[.,!?;:])/g, '$1$2');
+}
+
+function ehTitulo(linha) {
+  if (/^#{1,6}\s+/.test(linha)) return linha.replace(/^#{1,6}\s+/, '');
+  if (linha.length < 80 && /^(cap[ií]tulo|livro|parte|pr[oó]logo|ep[ií]logo)\b/i.test(linha)) return linha;
+  return null;
+}
+
+const contarPalavras = t => (t.match(/\S+/g) || []).length;
+
+function montarLivro(texto, nome) {
+  pararLeitura();
+  cancelarTimer();
+  frases = [];
+  capitulos = [];
+  atual = 0;
+
+  const area = el('livro');
+  area.innerHTML = '';
+  texto = texto.replace(/\r\n?/g, '\n');
+
+  const blocos = [];
+  for (const bloco of texto.split(/\n\s*\n/)) {
+    let resto = [];
+    for (const linha of bloco.split('\n').map(l => l.trim()).filter(Boolean)) {
+      const t = ehTitulo(linha);
+      if (t !== null) {
+        if (resto.length) { blocos.push({ tipo: 'p', texto: resto.join(' ') }); resto = []; }
+        blocos.push({ tipo: 'h', texto: limparMarkdown(t) });
+      } else {
+        resto.push(linha);
+      }
+    }
+    if (resto.length) blocos.push({ tipo: 'p', texto: resto.join(' ') });
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const b of blocos) {
+    if (b.tipo === 'h') {
+      capitulos.push({ titulo: b.texto, inicio: frases.length });
+      const h = document.createElement('h2');
+      h.appendChild(criarFrase(b.texto));
+      frag.appendChild(h);
+    } else {
+      const p = document.createElement('p');
+      for (const f of dividirFrases(limparMarkdown(b.texto))) {
+        p.appendChild(criarFrase(f));
+        p.appendChild(document.createTextNode(' '));
+      }
+      frag.appendChild(p);
+    }
+  }
+  area.appendChild(frag);
+  if (!capitulos.length) capitulos.push({ titulo: 'Início', inicio: 0 });
+
+  acumulado = new Array(frases.length + 1);
+  acumulado[0] = 0;
+  for (let i = 0; i < frases.length; i++) acumulado[i + 1] = acumulado[i] + frases[i].palavras;
+
+  livro.nome = nome || 'Livro';
+  el('titulo').textContent = livro.nome;
+  document.title = livro.nome + ' · Leitor';
+  const sel = el('capitulos');
+  sel.innerHTML = '';
+  capitulos.forEach((c, i) => {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = c.titulo;
+    sel.appendChild(o);
+  });
+  el('progresso').max = Math.max(0, frases.length - 1);
+}
+
+function criarFrase(texto) {
+  const span = document.createElement('span');
+  span.className = 'frase';
+  span.textContent = texto;
+  span.dataset.i = frases.length;
+  frases.push({ texto, span, palavras: contarPalavras(texto) });
+  return span;
+}
+
+// Reencontra onde a pessoa parou mesmo se o livro mudou (capítulos novos
+// antes do ponto, correções): procura a mesma frase perto da posição salva.
+function alinhar(posicao, frase) {
+  posicao = Math.max(0, Math.min(frases.length - 1, posicao || 0));
+  if (!frase || frases[posicao]?.texto === frase) return posicao;
+  for (let d = 1; d < frases.length; d++) {
+    if (frases[posicao + d]?.texto === frase) return posicao + d;
+    if (frases[posicao - d]?.texto === frase) return posicao - d;
+  }
+  return posicao;
+}
+
+function mostrarPosicao(pos, frase, aviso) {
+  atual = alinhar(pos, frase);
+  el('status').textContent = aviso || (atual > 0 ? 'Continuando de onde você parou.'
+    : frases.length + ' frases · ' + capitulos.length + ' capítulo(s)');
+  marcar(atual, true);
+}
+
+// =====================================================================
+// ABRIR LIVROS
+// =====================================================================
+function validarTexto(texto) {
+  if (!texto.trim()) throw new Error('O arquivo está vazio.');
+  if (texto.includes('\u0000')) throw new Error('Isso não parece um arquivo de texto. Use .txt ou .md.');
+}
+
+// Livro só no aparelho
+async function abrirLocal(texto, nome) {
+  const id = gerarId(nome, texto);
+  let reg = null;
+  try {
+    reg = await bdPegar(id);
+    await bdSalvar({ ...(reg || {}), id, nome, texto, origem: 'local', aberto: Date.now() });
+  } catch (e) {
+    el('status').textContent = 'Não foi possível salvar neste aparelho.';
+  }
+  livro = { tipo: 'local', id, nuvemId: null, nome };
+  montarLivro(texto, nome);
+  mostrarPosicao(reg?.posicao || 0, reg?.frase);
+  salvar('livro:ultimo', id);
+}
+
+async function abrirRegistroLocal(id) {
+  const reg = await bdPegar(id);
+  // Livro da nuvem sem cópia neste aparelho: baixa de novo
+  if (!reg && id.startsWith('nuvem:') && nuvem.configurada()) return abrirNuvem(id.slice(6));
+  if (!reg) return false;
+  if (reg.origem === 'nuvem' && nuvem.configurada()) return abrirNuvem(reg.nuvemId, reg);
+  livro = { tipo: 'local', id, nuvemId: null, nome: reg.nome };
+  montarLivro(reg.texto, reg.nome);
+  mostrarPosicao(reg.posicao || 0, reg.frase);
+  salvar('livro:ultimo', id);
+  return true;
+}
+
+// Livro da nuvem: usa a cópia do aparelho se estiver na versão certa,
+// senão baixa. Escolhe a posição mais recente entre aparelho e nuvem.
+async function abrirNuvem(nuvemId, cacheConhecido = null) {
+  const id = 'nuvem:' + nuvemId;
+  el('status').textContent = 'Abrindo…';
+  const cache = cacheConhecido || await bdPegar(id).catch(() => null);
+
+  let meta = null, texto = null, aviso = '';
+  try {
+    meta = await nuvem.pegarLivro(nuvemId);
+    if (!meta) {
+      el('status').textContent = 'Este livro não está mais disponível.';
+      if (cache) await bdExcluir(id).catch(() => {});
+      return false;
+    }
+    if (cache && cache.versao === meta.version && cache.texto) {
+      texto = cache.texto;
+    } else {
+      texto = await nuvem.baixarTexto(meta);
+      if (cache && cache.versao && cache.versao < meta.version) aviso = '📖 Livro atualizado! Você está na versão ' + meta.version + '.';
+    }
+  } catch (e) {
+    if (!cache) { el('status').textContent = e.message || 'Não foi possível abrir o livro.'; return false; }
+    texto = cache.texto;
+    aviso = 'Sem internet: abrindo a cópia salva neste aparelho.';
+  }
+
+  // Posição: a mais recente entre o aparelho e a nuvem
+  let pos = cache?.posicao || 0, frase = cache?.frase || '';
+  try {
+    const prog = await nuvem.pegarProgresso(nuvemId);
+    if (prog && Date.parse(prog.updated_at) > (cache?.salvo || 0)) { pos = prog.position; frase = prog.sentence; }
+  } catch (e) {}
+
+  const nome = meta?.title || cache?.nome || 'Livro';
+  try {
+    await bdSalvar({
+      ...(cache || {}), id, origem: 'nuvem', nuvemId, nome, texto,
+      autor: meta?.author ?? cache?.autor ?? '', versao: meta?.version ?? cache?.versao ?? 1,
+      publico: meta?.is_public ?? cache?.publico ?? false, posicao: pos, frase, aberto: Date.now()
+    });
+  } catch (e) {}
+
+  livro = { tipo: 'nuvem', id, nuvemId, nome };
+  montarLivro(texto, nome);
+  mostrarPosicao(pos, frase, aviso);
+  salvar('livro:ultimo', id);
+  return true;
+}
+
+// =====================================================================
+// LEITURA EM VOZ ALTA
+// =====================================================================
+function vozEscolhida() {
+  const nome = el('vozes').value;
+  return vozes.find(v => v.name === nome) || null;
+}
+
+function lerFrase(i) {
+  if (i >= frases.length) { pararLeitura(); el('status').textContent = 'Fim do livro.'; return; }
+
+  if (timerFim && Date.now() >= timerFim) { dormir(); return; }
+  if (timerCapitulo && i > atual && capitulos.some(c => c.inicio === i && c.inicio > 0)) {
+    atual = i; marcar(i, true); guardarPosicao(true); dormir(); return;
+  }
+
+  atual = i;
+  marcar(i, true);
+  guardarPosicao();
+
+  const fala = new SpeechSynthesisUtterance(frases[i].texto);
+  const voz = vozEscolhida();
+  if (voz) { fala.voice = voz; fala.lang = voz.lang; } else { fala.lang = 'pt-BR'; }
+  fala.rate = parseFloat(el('velocidade').value);
+
+  fala.onend = () => { if (tocando && atual === i) lerFrase(i + 1); };
+  fala.onerror = e => {
+    if (e.error !== 'interrupted' && e.error !== 'canceled') {
+      el('status').textContent = 'A voz parou com um erro (' + e.error + '). Aperte ▶ para tentar de novo.';
+      pararLeitura();
+    }
+  };
+  sintese.speak(fala);
+}
+
+async function tocar() {
+  if (!frases.length) { el('status').textContent = 'Abra um livro primeiro: toque em 📚 ou 📂 Abrir.'; return; }
+  if (!sintese) { el('status').textContent = 'Este navegador não tem leitura em voz alta. Tente o Chrome.'; return; }
+  tocando = true;
+  el('tocar').textContent = '⏸';
+  el('tocar').setAttribute('aria-label', 'Pausar');
+  sintese.cancel();
+  lerFrase(atual);
+  try { if ('wakeLock' in navigator) travaTela = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+
+function pararLeitura() {
+  const estava = tocando;
+  tocando = false;
+  el('tocar').textContent = '▶';
+  el('tocar').setAttribute('aria-label', 'Tocar');
+  if (sintese) sintese.cancel();
+  if (travaTela) { travaTela.release().catch(() => {}); travaTela = null; }
+  if (estava) guardarPosicao(true);
+}
+
+function irPara(i) {
+  if (!frases.length) return;
+  i = Math.max(0, Math.min(frases.length - 1, i));
+  const estava = tocando;
+  if (sintese) sintese.cancel();
+  atual = i;
+  guardarPosicao();
+  if (estava) { tocando = true; lerFrase(i); } else { marcar(i, true); }
+}
+
+// =====================================================================
+// TIMER PARA DORMIR
+// =====================================================================
+function iniciarTimer(valor) {
+  cancelarTimer(false);
+  if (valor === 'capitulo') timerCapitulo = true;
+  else if (parseInt(valor, 10) > 0) timerFim = Date.now() + parseInt(valor, 10) * 60000;
+  atualizarInfo();
+}
+function cancelarTimer(resetarSelect = true) {
+  timerFim = 0;
+  timerCapitulo = false;
+  if (resetarSelect) el('timer').value = '0';
+  atualizarInfo();
+}
+function dormir() {
+  pararLeitura();
+  cancelarTimer();
+  el('status').textContent = 'Timer encerrado. Boa noite! 🌙';
+}
+setInterval(() => { if (timerFim) atualizarInfo(); }, 20000);
+
+// =====================================================================
+// DESTAQUE, PROGRESSO E TEMPO RESTANTE
+// =====================================================================
+function capituloDe(i) {
+  let c = 0;
+  for (let k = 0; k < capitulos.length; k++) if (capitulos[k].inicio <= i) c = k;
+  return c;
+}
+
+function formatarTempo(min) {
+  if (min < 1) return '< 1 min';
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return '~' + (h ? h + ' h ' + String(m).padStart(2, '0') + ' min' : m + ' min');
+}
+
+function atualizarInfo() {
+  if (!frases.length) { el('capAtual').textContent = '—'; el('restante').textContent = ''; return; }
+  const c = capituloDe(atual);
+  const fimCap = c + 1 < capitulos.length ? capitulos[c + 1].inicio : frases.length;
+  const vel = parseFloat(el('velocidade').value) || 1;
+  const minCap = (acumulado[fimCap] - acumulado[atual]) / (PALAVRAS_POR_MINUTO * vel);
+  const minLivro = (acumulado[frases.length] - acumulado[atual]) / (PALAVRAS_POR_MINUTO * vel);
+  const pct = frases.length > 1 ? Math.round((atual / (frases.length - 1)) * 100) : 0;
+
+  el('capAtual').textContent = capitulos[c].titulo + ' · ' + pct + '%';
+  let texto = 'capítulo ' + formatarTempo(minCap) + ' · livro ' + formatarTempo(minLivro);
+  if (timerFim) texto = '⏾ ' + formatarTempo(Math.max(0, (timerFim - Date.now()) / 60000)).replace('~', '') + ' · ' + texto;
+  else if (timerCapitulo) texto = '⏾ fim do capítulo · ' + texto;
+  el('restante').textContent = texto;
+}
+
+function marcar(i, rolar) {
+  document.querySelectorAll('.frase.atual').forEach(s => s.classList.remove('atual'));
+  const f = frases[i];
+  if (!f) return;
+  f.span.classList.add('atual');
+  if (rolar) {
+    const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    f.span.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'center' });
+  }
+  el('progresso').value = i;
+  el('capitulos').value = capituloDe(i);
+  atualizarInfo();
+}
+
+// =====================================================================
+// VOZES DO APARELHO
+// =====================================================================
+function carregarVozes() {
+  if (!sintese) return;
+  const todas = sintese.getVoices();
+  if (!todas.length) return;
+  const pt = todas.filter(v => v.lang.toLowerCase().startsWith('pt'));
+  vozes = [
+    ...pt.filter(v => /br/i.test(v.lang)),
+    ...pt.filter(v => !/br/i.test(v.lang)),
+    ...todas.filter(v => !v.lang.toLowerCase().startsWith('pt'))
+  ];
+  const sel = el('vozes');
+  const salva = ler('voz');
+  sel.innerHTML = '';
+  for (const v of vozes) {
+    const o = document.createElement('option');
+    o.value = v.name;
+    o.textContent = v.name + ' (' + v.lang + ')';
+    sel.appendChild(o);
+  }
+  if (salva && vozes.some(v => v.name === salva)) sel.value = salva;
+  if (!pt.length) el('status').textContent = 'Nenhuma voz em português instalada. Instale uma nas configurações de voz do aparelho.';
+}
+
+// =====================================================================
+// BIBLIOTECA — TELA
+// =====================================================================
+function criar(tag, props = {}, ...filhos) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (k === 'text') n.textContent = v;
+    else n.setAttribute(k, v);
+  }
+  n.append(...filhos.filter(Boolean));
+  return n;
+}
+
+// Botão que pede um segundo toque antes de agir (sem janela do navegador)
+function botaoConfirmar(rotulo, rotuloConfirmar, acao, aria) {
+  const b = criar('button', { class: 'excluir', text: rotulo, 'aria-label': aria || rotulo });
+  b.onclick = async () => {
+    if (!b.classList.contains('confirmar')) {
+      b.classList.add('confirmar'); b.textContent = rotuloConfirmar;
+      setTimeout(() => { b.classList.remove('confirmar'); b.textContent = rotulo; }, 4000);
+      return;
+    }
+    b.disabled = true;
+    try { await acao(); } catch (e) { el('status').textContent = e.message; b.disabled = false; }
+  };
+  return b;
+}
+
+function itemLivro({ titulo, detalhe, pct, selos = [], aoAbrir, acoes = [] }) {
+  const abrir = criar('button', { class: 'abrir-livro', onclick: aoAbrir },
+    criar('b', { text: titulo }, ...selos.map(s => criar('span', { class: 'selo', text: s }))),
+    criar('small', { text: detalhe }));
+  if (pct !== undefined) {
+    const barra = criar('span', { class: 'barrinha' }, criar('i'));
+    barra.firstChild.style.width = pct + '%';
+    abrir.append(barra);
+  }
+  return criar('li', {}, abrir, acoes.length ? criar('div', { class: 'acoes-livro' }, ...acoes) : null);
+}
+
+function mensagemLista(texto, botao) {
+  const lista = el('listaLivros');
+  lista.innerHTML = '';
+  lista.append(criar('li', { class: 'lista-vazia' }, criar('span', { text: texto }), botao ? criar('br') : null, botao));
+}
+
+async function mostrarBiblioteca(aba) {
+  if (aba) abaAtual = aba;
+  const temNuvem = nuvem.configurada();
+  el('abas').hidden = !temNuvem;
+  if (!temNuvem) abaAtual = 'aparelho';
+  for (const b of el('abas').querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', String(b.dataset.aba === abaAtual));
+  if (!el('biblioteca').open) el('biblioteca').showModal();
+
+  const acoes = el('acoesBiblioteca');
+  acoes.innerHTML = '';
+  mensagemLista('Carregando…');
+
+  try {
+    if (abaAtual === 'publicados') await listarPublicados();
+    else if (abaAtual === 'meus') await listarMeus(acoes);
+    else await listarAparelho();
+  } catch (e) {
+    mensagemLista(e.message || 'Não foi possível carregar.');
+  }
+}
+
+async function copiasNuvem() {
+  const todos = await bdTodos().catch(() => []);
+  return new Map(todos.filter(r => r.origem === 'nuvem').map(r => [r.nuvemId, r]));
+}
+
+function pctDe(reg) {
+  return reg?.total > 1 ? Math.round(((reg.posicao || 0) / (reg.total - 1)) * 100) : 0;
+}
+
+async function listarPublicados() {
+  const [livros, copias] = await Promise.all([nuvem.livrosPublicados(), copiasNuvem()]);
+  const lista = el('listaLivros');
+  lista.innerHTML = '';
+  if (!livros.length) return mensagemLista('Nenhum livro publicado ainda.');
+  for (const l of livros) {
+    const copia = copias.get(l.id);
+    const selos = [];
+    if (!copia) selos.push('Novo');
+    else if (copia.versao < l.version) selos.push('Atualizado');
+    if (livro.nuvemId === l.id) selos.push('aberto');
+    lista.append(itemLivro({
+      titulo: l.title,
+      detalhe: (l.author ? l.author + ' · ' : '') + (copia ? pctDe(copia) + '% lido' : 'não começado'),
+      pct: copia ? pctDe(copia) : undefined,
+      selos,
+      aoAbrir: () => { el('biblioteca').close(); abrirNuvem(l.id); }
+    }));
+  }
+}
+
+async function listarMeus(acoes) {
+  if (!nuvem.usuarioAtual()) {
+    return mensagemLista('Entre na sua conta para guardar livros na nuvem e continuar de onde parou em qualquer aparelho.',
+      criar('button', { class: 'primario', text: 'Entrar ou criar conta', onclick: () => { el('biblioteca').close(); abrirConta(); } }));
+  }
+  acoes.append(criar('button', { class: 'primario', text: '➕ Enviar livro', onclick: () => el('arquivo').click() }));
+  const [livros, copias] = await Promise.all([nuvem.meusLivros(), copiasNuvem()]);
+  const lista = el('listaLivros');
+  lista.innerHTML = '';
+  if (!livros.length) return mensagemLista('Você ainda não enviou livros. Toque em ➕ Enviar livro.');
+
+  for (const l of livros) {
+    const copia = copias.get(l.id);
+    const botoes = [];
+
+    // Trocar o texto (ex.: capítulos novos). Os leitores recebem a versão nova.
+    botoes.push(criar('button', { text: '⟳ Atualizar texto', onclick: () => escolherArquivoPara(l) }));
+
+    if (nuvem.ehAdmin()) {
+      botoes.push(criar('button', {
+        text: l.is_public ? 'Tirar do ar' : 'Publicar',
+        onclick: async () => {
+          try { await nuvem.alterarLivro(l.id, { is_public: !l.is_public }); mostrarBiblioteca(); }
+          catch (e) { el('status').textContent = e.message; }
+        }
+      }));
+    }
+    botoes.push(botaoConfirmar('🗑', 'Excluir?', async () => {
+      await nuvem.excluirLivro(l);
+      await bdExcluir('nuvem:' + l.id).catch(() => {});
+      if (livro.nuvemId === l.id) apagar('livro:ultimo');
+      mostrarBiblioteca();
+    }, 'Excluir ' + l.title));
+
+    const selos = [];
+    if (l.is_public) selos.push('Publicado');
+    if (livro.nuvemId === l.id) selos.push('aberto');
+    lista.append(itemLivro({
+      titulo: l.title,
+      detalhe: 'versão ' + l.version + ' · ' + new Date(l.updated_at).toLocaleDateString('pt-BR') + (copia ? ' · ' + pctDe(copia) + '% lido' : ''),
+      pct: copia ? pctDe(copia) : undefined,
+      selos,
+      aoAbrir: () => { el('biblioteca').close(); abrirNuvem(l.id); },
+      acoes: botoes
+    }));
+  }
+}
+
+async function listarAparelho() {
+  let regs = [];
+  try { regs = (await bdTodos()).filter(r => r.origem !== 'nuvem'); }
+  catch (e) { return mensagemLista('A biblioteca não está disponível neste navegador.'); }
+  regs.sort((a, b) => (b.aberto || 0) - (a.aberto || 0));
+  const lista = el('listaLivros');
+  lista.innerHTML = '';
+  if (!regs.length) return mensagemLista('Nenhum livro salvo só neste aparelho. Toque em 📂 Abrir para adicionar.');
+
+  for (const r of regs) {
+    const botoes = [];
+    if (nuvem.usuarioAtual()) {
+      botoes.push(criar('button', { text: '☁ Enviar', onclick: () => { el('biblioteca').close(); abrirFormularioEnvio(r.texto, r.nome, r.id); } }));
+    }
+    botoes.push(botaoConfirmar('🗑', 'Excluir?', async () => {
+      await bdExcluir(r.id);
+      if (livro.id === r.id) apagar('livro:ultimo');
+      mostrarBiblioteca();
+    }, 'Excluir ' + r.nome));
+    lista.append(itemLivro({
+      titulo: r.nome,
+      detalhe: pctDe(r) + '% lido · ' + (r.aberto ? new Date(r.aberto).toLocaleDateString('pt-BR') : ''),
+      pct: pctDe(r),
+      selos: livro.id === r.id ? ['aberto'] : [],
+      aoAbrir: () => { el('biblioteca').close(); abrirRegistroLocal(r.id); },
+      acoes: botoes
+    }));
+  }
+}
+
+// =====================================================================
+// ENVIAR E ATUALIZAR LIVROS
+// =====================================================================
+let livroParaAtualizar = null;
+
+function lerArquivo(arq) {
+  return new Promise((resolve, reject) => {
+    if (!/\.(txt|md|markdown)$/i.test(arq.name)) return reject(new Error('Use um arquivo .txt ou .md.'));
+    if (arq.size > nuvem.TAMANHO_MAXIMO) return reject(new Error('Arquivo grande demais (máximo 20 MB).'));
+    const leitor = new FileReader();
+    leitor.onload = () => { try { const t = String(leitor.result); validarTexto(t); resolve(t); } catch (e) { reject(e); } };
+    leitor.onerror = () => reject(new Error('Não consegui ler esse arquivo.'));
+    leitor.readAsText(arq, 'UTF-8');
+  });
+}
+
+function escolherArquivoPara(meta) {
+  livroParaAtualizar = meta;
+  el('arquivo').click();
+}
+
+function abrirFormularioEnvio(texto, nome, idLocal = null) {
+  arquivoPendente = { texto, nome, idLocal };
+  el('enviarArquivo').textContent = nome + ' · ' + contarPalavras(texto).toLocaleString('pt-BR') + ' palavras';
+  el('enviarTitulo').value = nome;
+  el('enviarAutor').value = '';
+  el('enviarDescricao').value = '';
+  el('enviarPublico').checked = false;
+  el('linhaPublicar').hidden = !nuvem.ehAdmin();
+  el('enviarErro').textContent = '';
+  el('enviarSoAparelho').hidden = Boolean(idLocal);
+  el('enviarOk').disabled = false;
+  el('dlgEnviar').showModal();
+}
+
+el('formEnviar').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!arquivoPendente) return;
+  const titulo = el('enviarTitulo').value.trim();
+  if (!titulo) { el('enviarErro').textContent = 'Dê um título ao livro.'; return; }
+  el('enviarOk').disabled = true;
+  el('enviarErro').textContent = '';
+  try {
+    const novo = await nuvem.enviarLivro({
+      titulo, autor: el('enviarAutor').value.trim(), descricao: el('enviarDescricao').value.trim(),
+      publico: el('enviarPublico').checked, texto: arquivoPendente.texto
+    });
+    // Se veio da aba "Neste aparelho", leva junto a posição e apaga a cópia local
+    if (arquivoPendente.idLocal) {
+      const antigo = await bdPegar(arquivoPendente.idLocal).catch(() => null);
+      if (antigo) {
+        await bdSalvar({ id: 'nuvem:' + novo.id, origem: 'nuvem', nuvemId: novo.id, nome: novo.title, texto: arquivoPendente.texto,
+          versao: novo.version, posicao: antigo.posicao || 0, frase: antigo.frase || '', total: antigo.total || 0, salvo: Date.now(), aberto: Date.now() });
+        await bdExcluir(arquivoPendente.idLocal).catch(() => {});
+      }
+    }
+    el('dlgEnviar').close();
+    arquivoPendente = null;
+    await abrirNuvem(novo.id);
+    el('status').textContent = novo.is_public ? 'Livro publicado para todos os leitores.' : 'Livro salvo na sua conta.';
+  } catch (err) {
+    el('enviarErro').textContent = err.message;
+    el('enviarOk').disabled = false;
+  }
+});
+
+el('enviarSoAparelho').onclick = () => {
+  if (!arquivoPendente) return;
+  el('dlgEnviar').close();
+  abrirLocal(arquivoPendente.texto, el('enviarTitulo').value.trim() || arquivoPendente.nome);
+  arquivoPendente = null;
+};
+
+el('arquivo').onchange = async e => {
+  const arq = e.target.files[0];
+  e.target.value = '';
+  if (!arq) { livroParaAtualizar = null; return; }
+  const nome = arq.name.replace(/\.(txt|md|markdown)$/i, '');
+  let texto;
+  try { texto = await lerArquivo(arq); }
+  catch (err) { el('status').textContent = err.message; livroParaAtualizar = null; return; }
+
+  // Atualizar o texto de um livro da nuvem
+  if (livroParaAtualizar) {
+    const meta = livroParaAtualizar;
+    livroParaAtualizar = null;
+    el('status').textContent = 'Enviando a nova versão…';
+    try {
+      const novo = await nuvem.atualizarTexto(meta, texto);
+      if (livro.nuvemId === meta.id) await abrirNuvem(meta.id);
+      if (el('biblioteca').open) mostrarBiblioteca();
+      el('status').textContent = 'Texto atualizado (versão ' + novo.version + ').' + (novo.is_public ? ' Os leitores vão receber a versão nova.' : '');
+    } catch (err) { el('status').textContent = err.message; }
+    return;
+  }
+
+  if (nuvem.usuarioAtual()) abrirFormularioEnvio(texto, nome);
+  else abrirLocal(texto, nome);
+};
+
+// =====================================================================
+// CONTA
+// =====================================================================
+let modoRecuperacao = false;
+
+function abrirConta() {
+  const u = nuvem.usuarioAtual();
+  el('formEntrar').hidden = Boolean(u) || modoRecuperacao;
+  el('formNovaSenha').hidden = !modoRecuperacao;
+  el('painelLogado').hidden = !u || modoRecuperacao;
+  el('contaErro').textContent = ''; el('contaOk').textContent = '';
+  el('excluirErro').textContent = '';
+  el('linhaConfirmaExcluir').hidden = true; el('confirmaExcluir').value = '';
+  if (u) { el('contaQuem').textContent = u.email; el('seloAdmin').hidden = !nuvem.ehAdmin(); }
+  if (!el('dlgConta').open) el('dlgConta').showModal();
+}
+
+function dadosLogin() {
+  const email = el('contaEmail').value.trim(), senha = el('contaSenha').value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Digite um e-mail válido.');
+  if (senha.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+  return { email, senha };
+}
+
+async function comBotao(botao, fn) {
+  el('contaErro').textContent = ''; el('contaOk').textContent = '';
+  botao.disabled = true;
+  try { await fn(); } catch (e) { el('contaErro').textContent = e.message; } finally { botao.disabled = false; }
+}
+
+el('formEntrar').addEventListener('submit', e => {
+  e.preventDefault();
+  comBotao(el('btnEntrar'), async () => {
+    const { email, senha } = dadosLogin();
+    await nuvem.entrar(email, senha);
+    el('contaSenha').value = '';
+    el('dlgConta').close();
+  });
+});
+
+el('btnCriar').onclick = () => comBotao(el('btnCriar'), async () => {
+  const { email, senha } = dadosLogin();
+  const { precisaConfirmar } = await nuvem.criarConta(email, senha);
+  el('contaSenha').value = '';
+  if (precisaConfirmar) el('contaOk').textContent = 'Conta criada! Abra o link que enviamos para ' + email + ' para confirmar.';
+  else el('dlgConta').close();
+});
+
+el('btnEsqueci').onclick = () => comBotao(el('btnEsqueci'), async () => {
+  const email = el('contaEmail').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Digite seu e-mail acima primeiro.');
+  await nuvem.recuperarSenha(email);
+  el('contaOk').textContent = 'Se houver conta com esse e-mail, enviamos um link para criar uma senha nova.';
+});
+
+el('formNovaSenha').addEventListener('submit', async e => {
+  e.preventDefault();
+  const senha = el('novaSenha').value;
+  el('novaSenhaErro').textContent = '';
+  if (senha.length < 8) { el('novaSenhaErro').textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
+  try {
+    await nuvem.novaSenha(senha);
+    modoRecuperacao = false;
+    el('novaSenha').value = '';
+    el('dlgConta').close();
+    el('status').textContent = 'Senha alterada.';
+  } catch (err) { el('novaSenhaErro').textContent = err.message; }
+});
+
+el('btnSair').onclick = async () => {
+  try { await nuvem.sair(); } catch (e) {}
+  el('dlgConta').close();
+};
+
+el('btnExcluirConta').onclick = async () => {
+  if (el('linhaConfirmaExcluir').hidden) { el('linhaConfirmaExcluir').hidden = false; el('confirmaExcluir').focus(); return; }
+  if (el('confirmaExcluir').value.trim().toUpperCase() !== 'EXCLUIR') {
+    el('excluirErro').textContent = 'Digite EXCLUIR para confirmar.'; return;
+  }
+  el('btnExcluirConta').disabled = true;
+  try {
+    await nuvem.excluirConta();
+    // Apaga as cópias dos livros da nuvem deste aparelho
+    const regs = await bdTodos().catch(() => []);
+    for (const r of regs) if (r.origem === 'nuvem') await bdExcluir(r.id).catch(() => {});
+    if (livro.tipo === 'nuvem') apagar('livro:ultimo');
+    el('dlgConta').close();
+    el('status').textContent = 'Sua conta foi excluída.';
+  } catch (e) {
+    el('excluirErro').textContent = e.message;
+  } finally { el('btnExcluirConta').disabled = false; }
+};
+
+async function aoMudarLogin(evento, usuario) {
+  // Ao sair, apaga deste aparelho as cópias de livros particulares da nuvem
+  if (evento === 'SIGNED_OUT') {
+    const regs = await bdTodos().catch(() => []);
+    for (const r of regs) if (r.origem === 'nuvem' && !r.publico) await bdExcluir(r.id).catch(() => {});
+    if (livro.tipo === 'nuvem') {
+      const reg = await bdPegar(livro.id).catch(() => null);
+      if (!reg) { pararLeitura(); livro = { tipo: null, id: '', nuvemId: null, nome: '' }; frases = []; apagar('livro:ultimo');
+        el('livro').innerHTML = '<div class="vazio"><p>Você saiu da conta. Abra um livro pela 📚 Biblioteca.</p></div>';
+        el('titulo').textContent = 'Leitor de Livro'; atualizarInfo(); }
+    }
+  }
+  el('btnConta').hidden = false;
+  el('btnConta').textContent = usuario ? '👤✓' : '👤';
+  el('btnConta').setAttribute('aria-label', usuario ? 'Conta: ' + usuario.email : 'Entrar');
+  if (evento === 'PASSWORD_RECOVERY') { modoRecuperacao = true; abrirConta(); }
+  if (el('biblioteca').open) mostrarBiblioteca();
+  if (el('dlgConta').open && evento !== 'PASSWORD_RECOVERY') abrirConta();
+}
+
+// =====================================================================
+// EVENTOS DA TELA
+// =====================================================================
+el('tocar').onclick = () => tocando ? pararLeitura() : tocar();
+el('voltar').onclick = () => irPara(atual - 1);
+el('avancar').onclick = () => irPara(atual + 1);
+function capituloAnterior() {
+  if (!frases.length) return;
+  const c = capituloDe(atual);
+  const alvo = (atual > capitulos[c].inicio || c === 0) ? capitulos[c].inicio : capitulos[c - 1].inicio;
+  irPara(alvo);
+}
+function proximoCapitulo() {
+  if (!frases.length) return;
+  const c = capituloDe(atual);
+  if (c + 1 < capitulos.length) irPara(capitulos[c + 1].inicio);
+}
+el('voltarCap').onclick = capituloAnterior;
+el('avancarCap').onclick = proximoCapitulo;
+el('capitulos').onchange = e => { const c = capitulos[e.target.value]; if (c) irPara(c.inicio); };
+el('progresso').onchange = e => irPara(parseInt(e.target.value, 10));
+
+el('livro').addEventListener('click', e => {
+  const s = e.target.closest('.frase');
+  if (!s) return;
+  const i = parseInt(s.dataset.i, 10);
+  if (tocando) irPara(i); else { atual = i; guardarPosicao(); marcar(i, false); tocar(); }
+});
+
+el('btnColar').onclick = async () => {
+  let texto = '';
+  try { texto = await navigator.clipboard.readText(); } catch (e) {}
+  if (!texto) texto = prompt('Cole o texto do livro aqui:') || '';
+  if (!texto.trim()) return;
+  el('ajustes').classList.remove('aberto');
+  el('btnAjustes').setAttribute('aria-expanded', 'false');
+  const nome = 'Texto colado ' + new Date().toLocaleDateString('pt-BR');
+  if (nuvem.usuarioAtual()) abrirFormularioEnvio(texto, nome);
+  else abrirLocal(texto, nome);
+};
+
+el('btnAjustes').onclick = () => {
+  const aberto = el('ajustes').classList.toggle('aberto');
+  el('btnAjustes').setAttribute('aria-expanded', String(aberto));
+};
+el('btnBiblioteca').onclick = () => mostrarBiblioteca();
+el('btnConta').onclick = abrirConta;
+el('fecharBiblioteca').onclick = () => el('biblioteca').close();
+el('abas').addEventListener('click', e => { const b = e.target.closest('[data-aba]'); if (b) mostrarBiblioteca(b.dataset.aba); });
+for (const d of document.querySelectorAll('dialog')) {
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-fechar]')) d.close(); });
+}
+
+el('vozes').onchange = e => { salvar('voz', e.target.value); if (tocando) irPara(atual); };
+el('velocidade').oninput = e => {
+  el('velValor').textContent = parseFloat(e.target.value).toFixed(1) + '×';
+  salvar('velocidade', e.target.value);
+  atualizarInfo();
+};
+el('velocidade').onchange = () => { if (tocando) irPara(atual); };
+el('timer').onchange = e => {
+  iniciarTimer(e.target.value);
+  el('status').textContent = e.target.value === '0' ? 'Timer desligado.' :
+    e.target.value === 'capitulo' ? 'Vai parar no fim deste capítulo.' : 'Vai parar em ' + e.target.selectedOptions[0].textContent + '.';
+};
+el('letra').oninput = e => {
+  el('letraValor').textContent = e.target.value;
+  document.documentElement.style.setProperty('--font-size', e.target.value + 'px');
+  salvar('letra', e.target.value);
+};
+el('btnTema').onclick = () => {
+  const escuro = document.body.classList.toggle('escuro');
+  el('btnTema').textContent = escuro ? '☀️ Modo claro' : '🌙 Modo escuro';
+  salvar('tema', escuro ? 'escuro' : 'claro');
+};
+
+document.addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  const alvo = e.target.tagName;
+  if (alvo === 'INPUT' || alvo === 'SELECT' || alvo === 'TEXTAREA') return;
+  if (e.key === ' ' && alvo !== 'BUTTON') { e.preventDefault(); tocando ? pararLeitura() : tocar(); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); e.shiftKey ? proximoCapitulo() : irPara(atual + 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? capituloAnterior() : irPara(atual - 1); }
+});
+
+// Ao sair do app, grava a posição na hora (nuvem incluída)
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'hidden') guardarPosicao(true);
+  if (document.visibilityState === 'visible' && tocando && !travaTela) {
+    try { travaTela = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+});
+
+// =====================================================================
+// INÍCIO
+// =====================================================================
+(async function iniciar() {
+  const vel = ler('velocidade');
+  if (vel) { el('velocidade').value = vel; el('velValor').textContent = parseFloat(vel).toFixed(1) + '×'; }
+  const letra = ler('letra');
+  if (letra) { el('letra').value = letra; el('letraValor').textContent = letra; document.documentElement.style.setProperty('--font-size', letra + 'px'); }
+  if (ler('tema') === 'escuro') { document.body.classList.add('escuro'); el('btnTema').textContent = '☀️ Modo claro'; }
+
+  if (sintese) { carregarVozes(); sintese.onvoiceschanged = carregarVozes; }
+  else el('status').textContent = 'Este navegador não tem leitura em voz alta. Tente o Chrome.';
+
+  // Livro da primeira versão do app (localStorage) vai para a biblioteca do aparelho
+  const antigo = ler('livro:texto');
+  if (antigo) {
+    const nome = ler('livro:nome') || 'Livro';
+    const id = gerarId(nome, antigo);
+    const chaves = Object.keys(localStorage).filter(k => k.startsWith('pos:' + nome + ':'));
+    const pos = chaves.length ? parseInt(ler(chaves[0]), 10) || 0 : 0;
+    try {
+      if (!(await bdPegar(id))) await bdSalvar({ id, nome, texto: antigo, origem: 'local', posicao: pos, aberto: Date.now() });
+      apagar('livro:texto'); apagar('livro:nome'); chaves.forEach(apagar);
+      salvar('livro:ultimo', id);
+    } catch (e) {}
+  }
+
+  // Nuvem (se configurada). Falha de rede não impede o modo local.
+  try { await nuvem.iniciar(aoMudarLogin); }
+  catch (e) { console.warn('[nuvem] não iniciou', e); }
+
+  const ultimo = ler('livro:ultimo');
+  if (ultimo) { try { await abrirRegistroLocal(ultimo); } catch (e) {} }
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+
+// Para testes automatizados
+window.__leitor = { get frases() { return frases; }, get capitulos() { return capitulos; }, get atual() { return atual; }, get livro() { return livro; }, abrirLocal, pararLeitura };
