@@ -1,8 +1,8 @@
 {
-  "versao": "1.6.1",
+  "versao": "1.6.2",
   "data": "2027-01-01",
   "itens": [
-    "Correção: abrir ou atualizar o app não apaga mais onde você parou",
-    "Se o login demorar, o app busca a posição da nuvem assim que ele fica pronto"
+    "Vozes mais naturais escolhidas automaticamente (marcadas com ★)",
+    "Se a voz da internet falhar, o app troca para a voz do aparelho"
   ]
 }

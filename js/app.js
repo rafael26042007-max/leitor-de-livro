@@ -343,10 +343,18 @@ function lerFrase(i) {
 
   fala.onend = () => { if (tocando && atual === i) lerFrase(i + 1); };
   fala.onerror = e => {
-    if (e.error !== 'interrupted' && e.error !== 'canceled') {
-      el('status').textContent = 'A voz parou com um erro (' + e.error + '). Aperte ▶ para tentar de novo.';
-      pararLeitura();
+    if (e.error === 'interrupted' || e.error === 'canceled') return;
+    // Voz da internet falhou (sem conexão, serviço fora): troca para uma voz do aparelho
+    const atualVoz = vozEscolhida();
+    const reserva = vozes.find(v => v.localService && v.lang.toLowerCase().startsWith('pt'));
+    if (atualVoz && !atualVoz.localService && reserva && tocando && atual === i) {
+      el('vozes').value = reserva.name;
+      el('status').textContent = 'A voz da internet falhou; usando a voz do aparelho (' + reserva.name + ').';
+      lerFrase(i);
+      return;
     }
+    el('status').textContent = 'A voz parou com um erro (' + e.error + '). Aperte ▶ para tentar de novo.';
+    pararLeitura();
   };
   sintese.speak(fala);
 }
@@ -453,25 +461,45 @@ function marcar(i, rolar) {
 // =====================================================================
 // VOZES DO APARELHO
 // =====================================================================
+// Quanto maior, mais natural costuma soar: vozes neurais "Natural"/"Online" (Edge),
+// depois as do Google (Chrome/Android), depois outras vozes da internet, e por
+// último as vozes antigas do sistema (ex.: Microsoft Daniel/Maria), que soam robóticas.
+function notaVoz(v) {
+  if (/natural|neural|wavenet|premium|enhanced|aprimorad/i.test(v.name)) return 4;
+  if (/online/i.test(v.name)) return 3;
+  if (/google/i.test(v.name)) return 2;
+  if (!v.localService) return 1;
+  return 0;
+}
+
 function carregarVozes() {
   if (!sintese) return;
   const todas = sintese.getVoices();
   if (!todas.length) return;
   const pt = todas.filter(v => v.lang.toLowerCase().startsWith('pt'));
+  // Português do Brasil primeiro; dentro dele, as vozes mais naturais primeiro
+  const ordenar = lista => [...lista].sort((a, b) => notaVoz(b) - notaVoz(a));
   vozes = [
-    ...pt.filter(v => /br/i.test(v.lang)),
-    ...pt.filter(v => !/br/i.test(v.lang)),
+    ...ordenar(pt.filter(v => /br/i.test(v.lang))),
+    ...ordenar(pt.filter(v => !/br/i.test(v.lang))),
     ...todas.filter(v => !v.lang.toLowerCase().startsWith('pt'))
   ];
   const sel = el('vozes');
+  // Uma vez só: se a voz salva é uma das antigas/robóticas e existe uma melhor, troca
+  if (!ler('voz:revisada')) {
+    const antiga = vozes.find(v => v.name === ler('voz'));
+    if (antiga && notaVoz(antiga) === 0 && vozes.length && notaVoz(vozes[0]) >= 2) apagar('voz');
+    salvar('voz:revisada', '1');
+  }
   const salva = ler('voz');
   sel.innerHTML = '';
   for (const v of vozes) {
     const o = document.createElement('option');
     o.value = v.name;
-    o.textContent = v.name + ' (' + v.lang + ')';
+    o.textContent = (notaVoz(v) >= 2 ? '★ ' : '') + v.name + ' (' + v.lang + ')';
     sel.appendChild(o);
   }
+  // Sem escolha salva, fica a primeira da lista (a mais natural em português)
   if (salva && vozes.some(v => v.name === salva)) sel.value = salva;
   if (!pt.length) el('status').textContent = 'Nenhuma voz em português instalada. Instale uma nas configurações de voz do aparelho.';
 }
