@@ -25,8 +25,9 @@ do banco (`supabase/schema.sql`) são a segurança**. Esconder botões no app é
 | Tabela | Campos principais | Quem acessa |
 |---|---|---|
 | `profiles` | id, is_admin | só a própria pessoa lê; ninguém altera pelo app |
-| `books` | owner_id, title, author, is_public, storage_path, version | publicados: todos; particulares: o dono. Publicar: só admin |
+| `books` | owner_id, title, author, is_public, approved, storage_path, version | publicados **e aprovados**: todos; particulares: o dono; em análise: dono e admin. Publicar: admin ou publicador |
 | `progress` | user_id, book_id, position, sentence | só a própria pessoa, e só em livros que pode ver |
+| `publish_requests` | user_id, email, message, status | a pessoa vê os seus; admin vê todos; decidir só pela função `decidir_pedido` |
 | `storage.objects` (bucket `livros`) | `<owner_id>/<book_id>.txt` | ler: segue o livro; gravar/apagar: só na própria pasta |
 
 Proteções extras no banco: dono, id e caminho do arquivo não podem ser trocados; o caminho é
@@ -68,6 +69,17 @@ da cota); limite de 20 livros por conta (admin sem limite); bucket aceita só `t
   injeção, dados gigantes). Mesmo comando, trocando o último arquivo. "OK" = bloqueado.
 - Fluxos do app (modo local e nuvem com Supabase simulado) testados com Playwright durante o
   desenvolvimento.
+
+## Publicadores
+- Pedido: a pessoa cria uma linha em `publish_requests`; o banco preenche dono, e-mail (do login)
+  e status `pendente` (um pendente por vez, 10 no total).
+- Admin decide por `decidir_pedido` (aprovar liga `profiles.is_publisher`), aprova livros por
+  `revisar_livro` e tira o acesso por `remover_publicador`. São funções `security definer` que
+  conferem `is_admin()`.
+- `books.approved`: livro do admin entra aprovado; de publicador entra em análise e volta para a
+  análise se `version` mudar ou se for republicado. Só o admin aprova.
+- Aviso por e-mail (opcional): Database Webhook → Edge Function `avisar-pedido` → Resend
+  (`EMAIL-PEDIDOS.md`). Testes: `supabase/testes-publicadores.sql` (25).
 
 ## Atualização do app
 - O service worker guarda os arquivos da versão instalada e serve deles (o app não muda no meio

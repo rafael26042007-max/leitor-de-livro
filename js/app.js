@@ -521,6 +521,8 @@ async function mostrarBiblioteca(aba) {
   const temNuvem = nuvem.configurada();
   el('abas').hidden = !temNuvem;
   if (!temNuvem) abaAtual = 'aparelho';
+  el('abaPedidos').hidden = !nuvem.ehAdmin();
+  if (abaAtual === 'pedidos' && !nuvem.ehAdmin()) abaAtual = 'publicados';
   for (const b of el('abas').querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', String(b.dataset.aba === abaAtual));
   if (!el('biblioteca').open) el('biblioteca').showModal();
 
@@ -531,6 +533,7 @@ async function mostrarBiblioteca(aba) {
   try {
     if (abaAtual === 'publicados') await listarPublicados(acoes);
     else if (abaAtual === 'meus') await listarMeus(acoes);
+    else if (abaAtual === 'pedidos') await listarPedidosAdmin();
     else await listarAparelho();
   } catch (e) {
     mensagemLista(e.message || 'Não foi possível carregar.');
@@ -547,11 +550,11 @@ function pctDe(reg) {
 }
 
 async function listarPublicados(acoes) {
-  if (nuvem.ehAdmin()) acoes.append(criar('button', { class: 'primario', text: '➕ Publicar livro', onclick: publicarLivro }));
+  if (nuvem.ehPublicador()) acoes.append(criar('button', { class: 'primario', text: '➕ Publicar livro', onclick: publicarLivro }));
   const [livros, copias] = await Promise.all([nuvem.livrosPublicados(), copiasNuvem()]);
   const lista = el('listaLivros');
   lista.innerHTML = '';
-  if (!livros.length) return mensagemLista(nuvem.ehAdmin() ? 'Nenhum livro publicado ainda. Toque em ➕ Publicar livro.' : 'Nenhum livro publicado ainda.');
+  if (!livros.length) return mensagemLista(nuvem.ehPublicador() ? 'Nenhum livro publicado ainda. Toque em ➕ Publicar livro.' : 'Nenhum livro publicado ainda.');
   for (const l of livros) {
     const copia = copias.get(l.id);
     const selos = [];
@@ -586,9 +589,9 @@ async function listarMeus(acoes) {
     // Trocar o texto (ex.: capítulos novos). Os leitores recebem a versão nova.
     botoes.push(criar('button', { text: '⟳ Atualizar texto', onclick: () => escolherArquivoPara(l) }));
 
-    if (nuvem.ehAdmin()) {
+    if (nuvem.ehPublicador()) {
       botoes.push(criar('button', {
-        text: l.is_public ? 'Tirar do ar' : 'Publicar',
+        text: l.is_public ? 'Tirar do ar' : (nuvem.ehAdmin() ? 'Publicar' : 'Enviar para análise'),
         onclick: async () => {
           try { await nuvem.alterarLivro(l.id, { is_public: !l.is_public }); mostrarBiblioteca(); }
           catch (e) { el('status').textContent = e.message; }
@@ -603,7 +606,7 @@ async function listarMeus(acoes) {
     }, 'Excluir ' + l.title));
 
     const selos = [];
-    if (l.is_public) selos.push('Publicado');
+    if (l.is_public) selos.push(l.approved ? 'Publicado' : 'Em análise');
     if (livro.nuvemId === l.id) selos.push('aberto');
     lista.append(itemLivro({
       titulo: l.title,
@@ -613,6 +616,61 @@ async function listarMeus(acoes) {
       aoAbrir: () => { el('biblioteca').close(); abrirNuvem(l.id); },
       acoes: botoes
     }));
+  }
+}
+
+async function listarPedidosAdmin() {
+  const [emAnalise, pedidos] = await Promise.all([nuvem.livrosEmAnalise(), nuvem.listarPedidos()]);
+  const lista = el('listaLivros');
+  lista.innerHTML = '';
+  const secao = t => lista.append(criar('li', { class: 'secao-titulo', text: t }));
+  const agir = fn => async () => {
+    try { await fn(); await nuvem.atualizarPerfil(); mostrarBiblioteca(); }
+    catch (e) { el('status').textContent = e.message; }
+  };
+  const data = d => new Date(d).toLocaleDateString('pt-BR');
+
+  secao('Livros esperando aprovação (' + emAnalise.length + ')');
+  if (!emAnalise.length) lista.append(criar('li', { class: 'lista-vazia', text: 'Nenhum livro esperando.' }));
+  for (const l of emAnalise) {
+    lista.append(itemLivro({
+      titulo: l.title,
+      detalhe: (l.author ? l.author + ' · ' : '') + 'versão ' + l.version + ' · enviado em ' + data(l.updated_at) + ' · toque para ler',
+      selos: ['Em análise'],
+      aoAbrir: () => { el('biblioteca').close(); abrirNuvem(l.id); },
+      acoes: [
+        criar('button', { class: 'primario', text: 'Aprovar', onclick: agir(() => nuvem.revisarLivro(l.id, true)) }),
+        botaoConfirmar('Recusar', 'Recusar?', agir(() => nuvem.revisarLivro(l.id, false)), 'Recusar ' + l.title)
+      ]
+    }));
+  }
+
+  const pendentes = pedidos.filter(p => p.status === 'pendente');
+  const aprovados = pedidos.filter(p => p.status === 'aprovado');
+  secao('Pedidos para virar publicador (' + pendentes.length + ')');
+  if (!pendentes.length) lista.append(criar('li', { class: 'lista-vazia', text: 'Nenhum pedido novo.' }));
+  for (const p of pendentes) {
+    lista.append(criar('li', {},
+      criar('div', { class: 'abrir-livro' },
+        criar('b', { text: p.email || 'sem e-mail' }),
+        criar('small', { text: 'pediu em ' + data(p.created_at) }),
+        criar('span', { class: 'mensagem-pedido', text: p.message })),
+      criar('div', { class: 'acoes-livro' },
+        criar('button', { class: 'primario', text: 'Aprovar', onclick: agir(() => nuvem.decidirPedido(p.id, true)) }),
+        botaoConfirmar('Recusar', 'Recusar?', agir(() => nuvem.decidirPedido(p.id, false)), 'Recusar pedido de ' + (p.email || '')))));
+  }
+
+  if (aprovados.length) {
+    secao('Publicadores aprovados');
+    const vistos = new Set();
+    for (const p of aprovados) {
+      if (vistos.has(p.user_id)) continue;
+      vistos.add(p.user_id);
+      lista.append(criar('li', {},
+        criar('div', { class: 'abrir-livro' }, criar('b', { text: p.email || 'sem e-mail' }), criar('small', { text: 'aprovado em ' + data(p.decided_at) })),
+        criar('div', { class: 'acoes-livro' },
+          botaoConfirmar('Remover acesso', 'Remover?', agir(() => nuvem.removerPublicador(p.user_id)), 'Remover publicador ' + (p.email || '')))));
+    }
   }
 }
 
@@ -681,9 +739,10 @@ function abrirFormularioEnvio(texto, nome, idLocal = null) {
   el('enviarTitulo').value = nome;
   el('enviarAutor').value = '';
   el('enviarDescricao').value = '';
-  el('enviarPublico').checked = nuvem.ehAdmin() && publicarPendente;
+  el('enviarPublico').checked = nuvem.ehPublicador() && publicarPendente;
   publicarPendente = false;
-  el('linhaPublicar').hidden = !nuvem.ehAdmin();
+  el('linhaPublicar').hidden = !nuvem.ehPublicador();
+  el('textoPublicar').textContent = nuvem.ehAdmin() ? 'Publicar para todos os leitores' : 'Enviar para publicação (o administrador analisa antes de aparecer)';
   atualizarRotuloEnvio();
   el('enviarErro').textContent = '';
   el('enviarOk').disabled = false;
@@ -714,7 +773,9 @@ el('formEnviar').addEventListener('submit', async e => {
     el('dlgEnviar').close();
     arquivoPendente = null;
     await abrirNuvem(novo.id);
-    el('status').textContent = novo.is_public ? 'Livro publicado para todos os leitores.' : 'Livro salvo na sua conta.';
+    el('status').textContent = !novo.is_public ? 'Livro salvo na sua conta.'
+      : novo.approved ? 'Livro publicado para todos os leitores.'
+      : 'Livro enviado para análise. Ele aparece em Publicados depois que o administrador aprovar.';
   } catch (err) {
     el('enviarErro').textContent = err.message;
     el('enviarOk').disabled = false;
@@ -724,7 +785,7 @@ el('formEnviar').addEventListener('submit', async e => {
 function atualizarRotuloEnvio() {
   const publicar = el('enviarPublico').checked;
   el('tituloEnviar').textContent = publicar ? 'Publicar livro' : 'Enviar livro';
-  el('enviarOk').textContent = publicar ? 'Publicar' : 'Enviar para a nuvem';
+  el('enviarOk').textContent = publicar ? (nuvem.ehAdmin() ? 'Publicar' : 'Enviar para análise') : 'Enviar para a nuvem';
   el('enviarSoAparelho').hidden = publicar || Boolean(arquivoPendente?.idLocal);
 }
 el('enviarPublico').addEventListener('change', atualizarRotuloEnvio);
@@ -754,7 +815,7 @@ el('arquivo').onchange = async e => {
       const novo = await nuvem.atualizarTexto(meta, texto);
       if (livro.nuvemId === meta.id) await abrirNuvem(meta.id);
       if (el('biblioteca').open) mostrarBiblioteca();
-      el('status').textContent = 'Texto atualizado (versão ' + novo.version + ').' + (novo.is_public ? ' Os leitores vão receber a versão nova.' : '');
+      el('status').textContent = 'Texto atualizado (versão ' + novo.version + ').' + (!novo.is_public ? '' : novo.approved ? ' Os leitores vão receber a versão nova.' : ' A versão nova vai para análise antes de aparecer.');
     } catch (err) { el('status').textContent = err.message; }
     return;
   }
@@ -768,6 +829,8 @@ el('arquivo').onchange = async e => {
 // =====================================================================
 let modoRecuperacao = false;
 
+async function abrirContaAtualizada() { await nuvem.atualizarPerfil(); abrirConta(); }
+
 function abrirConta() {
   const u = nuvem.usuarioAtual();
   el('formEntrar').hidden = Boolean(u) || modoRecuperacao;
@@ -776,7 +839,17 @@ function abrirConta() {
   el('contaErro').textContent = ''; el('contaOk').textContent = '';
   el('excluirErro').textContent = '';
   el('linhaConfirmaExcluir').hidden = true; el('confirmaExcluir').value = '';
-  if (u) { el('contaQuem').textContent = u.email; el('seloAdmin').hidden = !nuvem.ehAdmin(); el('blocoAdmin').hidden = !nuvem.ehAdmin(); }
+  if (u) {
+    el('contaQuem').textContent = u.email;
+    el('seloAdmin').hidden = !nuvem.ehPublicador();
+    el('seloAdmin').textContent = nuvem.ehAdmin() ? 'admin' : 'publicador';
+    el('blocoAdmin').hidden = !nuvem.ehPublicador();
+    el('textoBlocoAdmin').textContent = nuvem.ehAdmin()
+      ? 'Escolha um arquivo .txt ou .md. Ele aparece na aba Publicados para qualquer pessoa, mesmo sem conta.'
+      : 'Escolha um arquivo .txt ou .md. O administrador analisa e, depois de aprovado, ele aparece na aba Publicados.';
+    el('blocoPedido').hidden = nuvem.ehPublicador();
+    if (!nuvem.ehPublicador()) mostrarSituacaoPedido();
+  }
   if (!el('dlgConta').open) el('dlgConta').showModal();
 }
 
@@ -833,6 +906,34 @@ el('formNovaSenha').addEventListener('submit', async e => {
 });
 
 el('btnPublicarConta').onclick = publicarLivro;
+
+// Pedido para virar publicador
+async function mostrarSituacaoPedido() {
+  el('pedidoErro').textContent = '';
+  let pedido = null;
+  try { pedido = await nuvem.meuUltimoPedido(); } catch (e) {}
+  const pendente = pedido?.status === 'pendente';
+  el('linhaPedido').hidden = pendente;
+  el('btnPedir').hidden = pendente;
+  el('pedidoSituacao').textContent = pendente
+    ? '⏳ Seu pedido foi enviado em ' + new Date(pedido.created_at).toLocaleDateString('pt-BR') + ' e está em análise.'
+    : pedido?.status === 'recusado'
+      ? 'Seu último pedido não foi aprovado. Se quiser, envie um novo contando mais sobre o que pretende publicar.'
+      : 'Conte um pouco sobre você e o que pretende publicar. O administrador analisa e responde liberando (ou não) o acesso de publicador.';
+}
+
+el('btnPedir').onclick = async () => {
+  const msg = el('pedidoMensagem').value.trim();
+  if (msg.length < 10) { el('pedidoErro').textContent = 'Escreva pelo menos uma frase sobre o que quer publicar.'; return; }
+  el('btnPedir').disabled = true;
+  try {
+    await nuvem.pedirPublicacao(msg);
+    el('pedidoMensagem').value = '';
+    await mostrarSituacaoPedido();
+    el('status').textContent = 'Pedido enviado! Você será liberado quando o administrador aprovar.';
+  } catch (e) { el('pedidoErro').textContent = e.message; }
+  finally { el('btnPedir').disabled = false; }
+};
 
 el('btnSair').onclick = async () => {
   try { await nuvem.sair(); } catch (e) {}
@@ -924,7 +1025,7 @@ el('btnAjustes').onclick = () => {
   el('btnAjustes').setAttribute('aria-expanded', String(aberto));
 };
 el('btnBiblioteca').onclick = () => mostrarBiblioteca();
-el('btnConta').onclick = abrirConta;
+el('btnConta').onclick = abrirContaAtualizada;
 el('fecharBiblioteca').onclick = () => el('biblioteca').close();
 el('abas').addEventListener('click', e => { const b = e.target.closest('[data-aba]'); if (b) mostrarBiblioteca(b.dataset.aba); });
 for (const d of document.querySelectorAll('dialog')) {

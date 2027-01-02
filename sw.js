@@ -5,7 +5,7 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumente VERSAO aqui e escreva as novidades em
 // novidades.json (mesmo número). Quem estiver com o app aberto vê o aviso.
-const VERSAO = '1.5.0';
+const VERSAO = '1.6.0';
 const CACHE = 'leitor-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './config.js', './js/app.js', './js/nuvem.js', './js/vendor/supabase-2.121.0.js',

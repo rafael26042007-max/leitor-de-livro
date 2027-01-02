@@ -11,10 +11,12 @@ export const TAMANHO_MAXIMO = 10 * 1024 * 1024; // igual ao limite do bucket
 let sb = null;          // cliente do Supabase
 let usuario = null;     // usuário logado (ou null)
 let admin = false;
+let publicador = false;
 
 export const configurada = () => Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 export const usuarioAtual = () => usuario;
 export const ehAdmin = () => admin;
+export const ehPublicador = () => admin || publicador; // pode publicar (livro de publicador passa por análise)
 
 // Carrega a biblioteca do Supabase só quando a nuvem está configurada
 export async function iniciar(aoMudarLogin) {
@@ -31,7 +33,8 @@ export async function iniciar(aoMudarLogin) {
     // O Supabase recomenda não chamar a API dentro deste callback; por isso o setTimeout
     setTimeout(async () => {
       usuario = sessao?.user ?? null;
-      try { admin = usuario ? await buscarAdmin() : false; } catch (e) { admin = false; }
+      try { ({ admin, publicador } = usuario ? await buscarPerfil() : { admin: false, publicador: false }); }
+      catch (e) { admin = false; publicador = false; }
       aoMudarLogin(evento, usuario);
       pronto();
     }, 0);
@@ -40,9 +43,15 @@ export async function iniciar(aoMudarLogin) {
   return true;
 }
 
-async function buscarAdmin() {
-  const { data } = await sb.from('profiles').select('is_admin').eq('id', usuario.id).maybeSingle();
-  return Boolean(data?.is_admin);
+async function buscarPerfil() {
+  const { data } = await sb.from('profiles').select('is_admin, is_publisher').eq('id', usuario.id).maybeSingle();
+  return { admin: Boolean(data?.is_admin), publicador: Boolean(data?.is_publisher) };
+}
+
+// Recarrega o perfil (ex.: depois que o admin aprovou o pedido)
+export async function atualizarPerfil() {
+  if (!usuario) return;
+  try { ({ admin, publicador } = await buscarPerfil()); } catch (e) {}
 }
 
 // Mensagens de erro em português, sem detalhe técnico para quem usa
@@ -54,6 +63,9 @@ function traduzir(erro) {
   if (m.includes('password should be') || m.includes('weak')) return 'Senha fraca: use pelo menos 8 caracteres.';
   if (m.includes('rate limit') || m.includes('too many')) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
   if (m.includes('limite de livros')) return 'Você atingiu o limite de 20 livros na nuvem. Exclua algum para enviar outro.';
+  if (m.includes('limite de pedidos')) return 'Você já enviou pedidos demais. Fale com o administrador.';
+  if (m.includes('publish_requests_um_pendente') || (m.includes('duplicate key') && m.includes('pendente'))) return 'Você já tem um pedido em análise. Aguarde a resposta.';
+  if (m.includes('já decidido')) return 'Esse pedido já foi decidido.';
   if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com a internet.';
   if (m.includes('row-level security') || m.includes('permission')) return 'Você não tem permissão para isso.';
   if (m.includes('payload too large') || m.includes('exceeded')) return 'Arquivo grande demais (máximo 10 MB).';
@@ -88,20 +100,20 @@ export async function excluirConta() {
 // ---------------- Livros ----------------
 export async function livrosPublicados() {
   return checar(await sb.from('books')
-    .select('id, title, author, description, version, updated_at, owner_id, is_public')
-    .eq('is_public', true).order('updated_at', { ascending: false }));
+    .select('id, title, author, description, version, updated_at, owner_id, is_public, approved')
+    .eq('is_public', true).eq('approved', true).order('updated_at', { ascending: false }));
 }
 
 export async function meusLivros() {
   if (!usuario) return [];
   return checar(await sb.from('books')
-    .select('id, title, author, description, version, updated_at, owner_id, is_public, storage_path')
+    .select('id, title, author, description, version, updated_at, owner_id, is_public, approved, storage_path')
     .eq('owner_id', usuario.id).order('updated_at', { ascending: false }));
 }
 
 export async function pegarLivro(id) {
   return checar(await sb.from('books')
-    .select('id, title, author, description, version, updated_at, owner_id, is_public, storage_path')
+    .select('id, title, author, description, version, updated_at, owner_id, is_public, approved, storage_path')
     .eq('id', id).maybeSingle());
 }
 
@@ -116,7 +128,7 @@ export async function enviarLivro({ titulo, autor, descricao, publico, texto }) 
   const caminho = `${usuario.id}/${id}.txt`;
   const livro = checar(await sb.from('books').insert({
     id, owner_id: usuario.id, title: titulo, author: autor || null,
-    description: descricao || null, is_public: Boolean(publico && admin), storage_path: caminho
+    description: descricao || null, is_public: Boolean(publico && (admin || publicador)), storage_path: caminho
   }).select().single());
   try {
     checar(await sb.storage.from(BUCKET).upload(caminho, new Blob([texto], { type: 'text/plain' }),
@@ -163,4 +175,30 @@ export async function salvarProgresso(livroId, posicao, frase, total) {
     user_id: usuario.id, book_id: livroId, position: posicao,
     sentence: (frase || '').slice(0, 2000), total
   }));
+}
+
+// ---------------- Publicadores e pedidos ----------------
+export async function meuUltimoPedido() {
+  if (!usuario) return null;
+  return checar(await sb.from('publish_requests').select('id, status, created_at, decided_at')
+    .eq('user_id', usuario.id).order('created_at', { ascending: false }).limit(1).maybeSingle());
+}
+
+export async function pedirPublicacao(mensagem) {
+  // Dono, e-mail e status são preenchidos pelo banco
+  return checar(await sb.from('publish_requests').insert({ message: mensagem.slice(0, 1000) }).select('id, status, created_at').single());
+}
+
+// Admin
+export async function listarPedidos() {
+  return checar(await sb.from('publish_requests').select('id, user_id, email, message, status, created_at, decided_at')
+    .order('created_at', { ascending: false }).limit(100));
+}
+export const decidirPedido = async (id, aprovar) => checar(await sb.rpc('decidir_pedido', { p_pedido: id, p_aprovar: aprovar }));
+export const revisarLivro = async (id, aprovar) => checar(await sb.rpc('revisar_livro', { p_livro: id, p_aprovar: aprovar }));
+export const removerPublicador = async userId => checar(await sb.rpc('remover_publicador', { p_usuario: userId }));
+
+export async function livrosEmAnalise() {
+  return checar(await sb.from('books').select('id, title, author, description, version, updated_at, owner_id, is_public, approved')
+    .eq('is_public', true).eq('approved', false).order('updated_at', { ascending: true }));
 }

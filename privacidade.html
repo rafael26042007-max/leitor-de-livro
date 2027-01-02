@@ -22,7 +22,7 @@
 <main>
   <p><a href="./">← Voltar para o Leitor de Livro</a></p>
   <h1>Política de privacidade</h1>
-  <p class="pequeno">Última atualização: 1º de janeiro de 2027.</p>
+  <p class="pequeno">Última atualização: 1º de janeiro de 2027 (pedidos de publicação).</p>
 
   <p>O Leitor de Livro pode ser usado sem conta. Nesse caso, tudo fica só no seu aparelho.
   Se você criar uma conta, guardamos o mínimo necessário para seus livros e seu progresso
@@ -33,6 +33,7 @@
     <tr><th>Dado</th><th>Para quê</th><th>Onde fica</th></tr>
     <tr><td>E-mail e senha</td><td>Entrar na sua conta e recuperar a senha. A senha é guardada de forma criptografada pelo serviço de login; ninguém consegue lê-la.</td><td>Supabase (serviço de login e banco)</td></tr>
     <tr><td>Livros que você envia</td><td>Mostrar seus livros em qualquer aparelho. Só você vê, a menos que seja um livro publicado pelo administrador.</td><td>Supabase (armazenamento privado)</td></tr>
+    <tr><td>Pedido para publicar (seu e-mail, a mensagem e a data)</td><td>O administrador analisar se libera o acesso de publicador. Se o aviso por e-mail estiver ligado, o pedido também é enviado ao e-mail do administrador pelo serviço Resend.</td><td>Supabase (e Resend, se ligado)</td></tr>
     <tr><td>Progresso de leitura (posição e a frase onde parou)</td><td>Continuar de onde você parou em outro aparelho.</td><td>Supabase</td></tr>
     <tr><td>Preferências (voz, velocidade, letra, tema) e cópias dos livros</td><td>Abrir rápido e funcionar sem internet.</td><td>Só no seu aparelho (armazenamento do navegador)</td></tr>
   </table>

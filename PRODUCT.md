@@ -22,12 +22,16 @@ Instalável no celular (PWA) e funciona sem internet depois de aberto.
 | Publicados | Catálogo de livros publicados pelo admin | Não (ler) |
 | Meus livros | Livros particulares na nuvem, em todos os aparelhos | Sim |
 | Progresso | Sincroniza a posição entre aparelhos | Sim |
-| Publicar | Tornar um livro visível para todos | Só admin |
+| Pedir para publicar | Enviar pedido com mensagem para virar publicador | Sim |
+| Pedidos (admin) | Aprovar/recusar pedidos, aprovar/recusar livros em análise, remover publicador | Só admin |
+| Publicar | Tornar um livro visível para todos (de publicador passa por análise) | Admin ou publicador |
 | Atualizar | Trocar o texto de um livro; leitores recebem a versão nova e continuam na mesma frase | Dono do livro |
 | Conta | Criar, entrar, esqueci a senha, sair, excluir conta | — |
 
 ## Regras de negócio
-- Só o administrador publica. Leitores nunca veem livros particulares de outros.
+- Só o administrador publica direto. Publicadores (aprovados pelo admin) publicam, mas cada livro
+  passa por análise e volta para a análise quando o texto muda. Leitores nunca veem livros
+  particulares de outros, e o admin só vê os que pediram publicação.
 - Cada conta comum pode ter até 20 livros na nuvem; arquivos de até 10 MB, só texto (um livro de 2.000 páginas tem uns 4 MB).
 - Ao atualizar um livro, a posição do leitor é reencontrada pela frase em que ele estava.
 - Ao sair da conta, as cópias dos livros particulares são apagadas do aparelho.

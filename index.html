@@ -176,7 +176,8 @@
   .lista-vazia { color: var(--muted); text-align: center; padding: 24px 12px; }
 
   /* ===================== ABAS, FORMULÁRIOS E SELOS ===================== */
-  .abas { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); }
+  .abas { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .abas button { white-space: nowrap; flex: 0 0 auto; }
   .abas button { border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 10px; color: var(--muted); }
   .abas button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
   .acoes-topo { display: flex; justify-content: flex-end; padding: 10px 12px 0; gap: var(--space-2); }
@@ -192,6 +193,8 @@
     border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px;
   }
   .caixa .marcar { flex-direction: row; align-items: center; gap: 8px; }
+  .secao-titulo { font-size: 13px; font-weight: 600; color: var(--muted); padding: 10px 8px 2px; list-style: none; text-transform: uppercase; letter-spacing: .04em; }
+  .mensagem-pedido { display: block; font-size: 13px; margin-top: 4px; white-space: pre-wrap; color: var(--ink); }
   .caixa .linha-botoes { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
   .link { border: none; padding: 4px 0; color: var(--accent); text-decoration: underline; min-height: 0; background: none; }
   .erro { color: #b3261e; font-size: 14px; margin: 0; }
@@ -315,6 +318,7 @@
     <button role="tab" id="abaPublicados" aria-selected="true" data-aba="publicados">Publicados</button>
     <button role="tab" id="abaMeus" aria-selected="false" data-aba="meus">Meus livros</button>
     <button role="tab" id="abaAparelho" aria-selected="false" data-aba="aparelho">Neste aparelho</button>
+    <button role="tab" id="abaPedidos" aria-selected="false" data-aba="pedidos" hidden>Pedidos</button>
   </div>
   <div class="acoes-topo" id="acoesBiblioteca"></div>
   <ul id="listaLivros" role="tabpanel"></ul>
@@ -331,7 +335,7 @@
     <label>Título <input type="text" id="enviarTitulo" required maxlength="200"></label>
     <label>Autor <input type="text" id="enviarAutor" maxlength="120" autocomplete="off"></label>
     <label>Descrição <textarea id="enviarDescricao" rows="3" maxlength="1000"></textarea></label>
-    <label class="marcar" id="linhaPublicar" hidden><input type="checkbox" id="enviarPublico"> Publicar para todos os leitores</label>
+    <label class="marcar" id="linhaPublicar" hidden><input type="checkbox" id="enviarPublico"> <span id="textoPublicar">Publicar para todos os leitores</span></label>
     <p class="erro" id="enviarErro" role="alert"></p>
     <div class="linha-botoes">
       <button type="button" id="enviarSoAparelho">Só neste aparelho</button>
@@ -375,8 +379,16 @@
 
     <div class="bloco-admin" id="blocoAdmin" hidden>
       <p><b>Publicar para os leitores</b></p>
-      <p class="pequeno">Escolha um arquivo .txt ou .md. Ele aparece na aba Publicados para qualquer pessoa, mesmo sem conta.</p>
+      <p class="pequeno" id="textoBlocoAdmin">Escolha um arquivo .txt ou .md. Ele aparece na aba Publicados para qualquer pessoa, mesmo sem conta.</p>
       <div class="linha-botoes"><button type="button" class="primario" id="btnPublicarConta">➕ Publicar livro</button></div>
+    </div>
+
+    <div class="bloco-admin" id="blocoPedido" hidden>
+      <p><b>Quer publicar seus livros?</b></p>
+      <p class="pequeno" id="pedidoSituacao">Conte um pouco sobre você e o que pretende publicar. O administrador analisa e responde liberando (ou não) o acesso de publicador.</p>
+      <label id="linhaPedido">Mensagem <textarea id="pedidoMensagem" rows="3" maxlength="1000" placeholder="Ex.: Escrevo fantasia e quero publicar minha série."></textarea></label>
+      <p class="erro" id="pedidoErro" role="alert"></p>
+      <div class="linha-botoes"><button type="button" class="primario" id="btnPedir">Enviar pedido</button></div>
     </div>
 
     <div class="linha-botoes"><button type="button" id="btnSair">Sair</button></div>
