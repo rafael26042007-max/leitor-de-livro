@@ -20,6 +20,7 @@ const el = id => document.getElementById(id);
 const PALAVRAS_POR_MINUTO = 160; // média aproximada de leitura em voz alta a 1,0×
 
 let frases = [];      // [{texto, span, palavras}]
+let livroTerminou = false; // chegou ao fim: o próximo ▶ recomeça do início
 let capitulos = [];   // [{titulo, inicio}]
 let acumulado = [];   // acumulado[i] = palavras antes da frase i
 let atual = 0;
@@ -140,6 +141,7 @@ function montarLivro(texto, nome) {
   pararLeitura();
   cancelarTimer();
   frases = [];
+  livroTerminou = false;
   capitulos = [];
   atual = 0;
 
@@ -223,7 +225,9 @@ function alinhar(posicao, frase) {
 function mostrarPosicao(pos, frase, aviso) {
   posicaoAlterada = false;
   atual = alinhar(pos, frase);
-  el('status').textContent = aviso || (atual > 0 ? 'Continuando de onde você parou.'
+  livroTerminou = frases.length > 1 && atual === frases.length - 1;
+  el('status').textContent = aviso || (livroTerminou ? 'Você terminou este livro. Aperte ▶ para ouvir desde o começo.'
+    : atual > 0 ? 'Continuando de onde você parou.'
     : frases.length + ' frases · ' + capitulos.length + ' capítulo(s)');
   marcar(atual, true);
 }
@@ -463,7 +467,12 @@ if ('mediaSession' in navigator) {
 }
 
 function lerFrase(i) {
-  if (i >= frases.length) { pararLeitura(); el('status').textContent = 'Fim do livro.'; return; }
+  if (i >= frases.length) {
+    pararLeitura();
+    livroTerminou = true;
+    el('status').textContent = 'Fim do livro. Aperte ▶ para ouvir de novo desde o começo.';
+    return;
+  }
 
   if (timerFim && Date.now() >= timerFim) { dormir(); return; }
   if (timerCapitulo && i > atual && capitulos.some(c => c.inicio === i && c.inicio > 0)) {
@@ -505,6 +514,11 @@ function lerFrase(i) {
 async function tocar() {
   if (!frases.length) { el('status').textContent = 'Abra um livro primeiro: toque em 📚 ou 📂 Abrir.'; return; }
   if (!sintese) { el('status').textContent = 'Este navegador não tem leitura em voz alta. Tente o Chrome.'; return; }
+  if (livroTerminou) { // terminou: recomeça do início
+    livroTerminou = false;
+    atual = 0; marcarAlterada(); guardarPosicao();
+    el('status').textContent = 'Recomeçando do início.';
+  }
   tocando = true;
   el('tocar').textContent = '⏸';
   el('tocar').setAttribute('aria-label', 'Pausar');
@@ -531,6 +545,7 @@ function pararLeitura() {
 function irPara(i) {
   if (!frases.length) return;
   i = Math.max(0, Math.min(frases.length - 1, i));
+  livroTerminou = false;
   const estava = tocando;
   if (sintese) sintese.cancel();
   pararPiper();
@@ -1217,7 +1232,7 @@ el('livro').addEventListener('click', e => {
   const s = e.target.closest('.frase');
   if (!s) return;
   const i = parseInt(s.dataset.i, 10);
-  if (tocando) irPara(i); else { atual = i; marcarAlterada(); guardarPosicao(); marcar(i, false); tocar(); }
+  if (tocando) irPara(i); else { livroTerminou = false; atual = i; marcarAlterada(); guardarPosicao(); marcar(i, false); tocar(); }
 });
 
 el('btnColar').onclick = async () => {
