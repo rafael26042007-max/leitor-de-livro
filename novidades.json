@@ -1,7 +1,7 @@
 {
-  "versao": "1.7.8",
+  "versao": "1.7.9",
   "data": "2027-01-01",
   "itens": [
-    "Palavras muito longas quebram com hífen em vez de sair da tela"
+    "Voz neural lê certo datas, horas, dinheiro, medidas, telefones, abreviações e siglas"
   ]
 }

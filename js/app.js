@@ -367,9 +367,81 @@ function progressoPiper(p) {
   el('status').textContent = `Baixando a voz neural… ${mb(p.loaded)} de ${mb(p.total)} MB (só na primeira vez)`;
 }
 
+// ---------- Texto para a voz neural ----------
+// O conversor de pronúncia do Piper lê "14h30" como "catorze agá trinta", "R$ 10" como
+// "real dez", "kg" como "cá gê"... Aqui o texto é reescrito por extenso SÓ para falar;
+// o que aparece na tela não muda. Os números em si o Piper já lê bem.
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const NOME_LETRA = { A: 'á', B: 'bê', C: 'cê', D: 'dê', E: 'é', F: 'éfe', G: 'gê', H: 'agá', I: 'i', J: 'jota', K: 'cá', L: 'éle', M: 'ême',
+  N: 'ene', O: 'ó', P: 'pê', Q: 'quê', R: 'érre', S: 'ésse', T: 'tê', U: 'u', V: 'vê', W: 'dáblio', X: 'xis', Y: 'ípsilon', Z: 'zê' };
+const NOME_DIGITO = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'];
+const ABREV_FALA = { 'sr': 'senhor', 'sra': 'senhora', 'srta': 'senhorita', 'srs': 'senhores', 'sras': 'senhoras', 'dra': 'doutora',
+  'prof': 'professor', 'profa': 'professora', 'av': 'avenida', 'exmo': 'excelentíssimo', 'exma': 'excelentíssima', 'pág': 'página', 'tel': 'telefone' };
+// Encontros de consoantes que dá para pronunciar; sigla com outro encontro é soletrada (IBGE, INSS, OMS)
+const ENCONTROS_OK = /^(BR|CR|DR|FR|GR|PR|TR|VR|BL|CL|FL|GL|PL|CH|LH|NH|NS|ST|SP|SC)$/;
+
+const semPontoMilhar = n => n.replace(/\./g, '');
+const ehUm = n => semPontoMilhar(n) === '1';
+const feminino = n => ({ '1': 'uma', '2': 'duas', '21': 'vinte e uma', '22': 'vinte e duas' })[String(parseInt(n, 10))] || String(parseInt(n, 10));
+
+function dinheiro(inteiro, centavos, singular, plural) {
+  const n = semPontoMilhar(inteiro);
+  let t = n + ' ' + (n === '1' ? singular : (/000000$/.test(n) ? 'de ' : '') + plural);
+  if (centavos && centavos !== '00') t += ' e ' + parseInt(centavos, 10) + (centavos === '01' ? ' centavo' : ' centavos');
+  return t;
+}
+
+function soletrarSeNecessario(sigla) {
+  if (sigla.length < 2 || sigla.length > 6) return sigla;
+  if (/^[IVXLCDM]+$/.test(sigla)) return sigla; // algarismo romano (Luís XIV, século XXI): o Piper já lê certo
+  const semVogal = !/[AEIOU]/.test(sigla);
+  const encontros = sigla.match(/[^AEIOU]{2,}/g) || [];
+  const dificil = encontros.some(e => !ENCONTROS_OK.test(e)) || /[^AEIOU]{2}$/.test(sigla);
+  return (semVogal || dificil) ? [...sigla].map(l => NOME_LETRA[l] || l).join(' ') : sigla;
+}
+
+function paraFala(t) {
+  return t
+    // Dinheiro: R$ 1.234,56 → 1234 reais e 56 centavos
+    .replace(/R\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/g, (m, i, c) => dinheiro(i, c, 'real', 'reais'))
+    .replace(/US\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/g, (m, i, c) => dinheiro(i, c, 'dólar', 'dólares'))
+    .replace(/€\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?/g, (m, i, c) => dinheiro(i, c, 'euro', 'euros'))
+    // Telefone: (47) 99999-0000 → dígito por dígito
+    .replace(/(?:\((\d{2})\)\s?)?\b(9\d{4}|[2-9]\d{3})-(\d{4})\b/g, (m, ddd, a, b) =>
+      (m.startsWith('(') || a.length === 5) ? [ddd, a, b].filter(Boolean).map(g => [...g].map(d => NOME_DIGITO[d]).join(' ')).join(', ') : m)
+    // Intervalo de anos: 2001-2005 → 2001 a 2005 (senão o hífen vira "menos")
+    .replace(/\b(1\d{3}|20\d{2})\s?[-–]\s?(1\d{3}|20\d{2})\b/g, '$1 a $2')
+    // Data: 15/03/2027 → 15 de março de 2027 (dia 1 = primeiro)
+    .replace(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/g, (m, d, mes, ano) => {
+      const nd = parseInt(d, 10), nm = parseInt(mes, 10);
+      if (nd < 1 || nd > 31 || nm < 1 || nm > 12) return m;
+      return (nd === 1 ? 'primeiro' : nd) + ' de ' + MESES[nm - 1] + (ano ? ' de ' + ano : '');
+    })
+    // Hora: 14h30 → 14 horas e 30 minutos; 1h → uma hora
+    .replace(/\b(\d{1,2})\s?h(?:(\d{2})(?:min)?)?\b/g, (m, h, min) => {
+      const nh = parseInt(h, 10);
+      if (nh > 24) return m;
+      let r = feminino(h) + (nh === 1 ? ' hora' : ' horas');
+      if (min && min !== '00') r += ' e ' + parseInt(min, 10) + (min === '01' ? ' minuto' : ' minutos');
+      return r;
+    })
+    // Unidades depois de número
+    .replace(/(\d+(?:[.,]\d+)?)\s?°\s?C\b/g, (m, n) => n + (ehUm(n) ? ' grau Celsius' : ' graus Celsius'))
+    .replace(/(\d+(?:[.,]\d+)?)\s?km\/h\b/g, (m, n) => n + (ehUm(n) ? ' quilômetro por hora' : ' quilômetros por hora'))
+    .replace(/(\d+(?:[.,]\d+)?)\s?(kg|km|cm|mm|ml|g|m|l|L)\b/g, (m, n, u) => {
+      const nomes = { kg: ['quilo', 'quilos'], km: ['quilômetro', 'quilômetros'], cm: ['centímetro', 'centímetros'], mm: ['milímetro', 'milímetros'],
+        ml: ['mililitro', 'mililitros'], g: ['grama', 'gramas'], m: ['metro', 'metros'], l: ['litro', 'litros'], L: ['litro', 'litros'] };
+      return n + ' ' + nomes[u][ehUm(n) ? 0 : 1];
+    })
+    // Abreviações: Sra. → senhora, Av. → avenida
+    .replace(/(^|[\s(])([A-Za-zÀ-ú]{2,5})\.(?=\s)/g, (m, antes, ab) => ABREV_FALA[ab.toLowerCase()] ? antes + ABREV_FALA[ab.toLowerCase()] : m)
+    // Siglas impronunciáveis: IBGE → i bê gê é
+    .replace(/\b[A-Z]{2,6}\b/g, soletrarSeNecessario);
+}
+
 function gerarPiper(i) {
   if (!preparadasPiper.has(i)) {
-    const texto = frases[i].texto;
+    const texto = paraFala(frases[i].texto);
     const promessa = carregarPiper().then(m => m.predict({ text: texto, voiceId: PIPER_VOZ }, progressoPiper));
     promessa.catch(() => {}); // o erro é tratado por quem espera a frase
     preparadasPiper.set(i, promessa);
