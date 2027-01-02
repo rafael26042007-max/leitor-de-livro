@@ -400,6 +400,68 @@ async function falarPiper(i) {
   });
 }
 
+// ---------- Tela desligada e tela de bloqueio ----------
+// Enquanto a voz neural lê, um áudio quase inaudível fica tocando em volta. Ele
+// cobre o silêncio entre as frases (para o Android não congelar a página) e
+// faz o sistema mostrar os controles de mídia na tela de bloqueio.
+let mantenedor = null;        // <audio> em loop
+let pausandoMantenedor = false;
+
+function audioQuaseMudo() {
+  // WAV de 10 s, 8 kHz, com um ruído de ±1 em 32768 (inaudível, mas não é silêncio puro)
+  const taxa = 8000, n = taxa * 10, dados = new DataView(new ArrayBuffer(44 + n * 2));
+  const txt = (o, t) => [...t].forEach((c, k) => dados.setUint8(o + k, c.charCodeAt(0)));
+  txt(0, 'RIFF'); dados.setUint32(4, 36 + n * 2, true); txt(8, 'WAVEfmt ');
+  dados.setUint32(16, 16, true); dados.setUint16(20, 1, true); dados.setUint16(22, 1, true);
+  dados.setUint32(24, taxa, true); dados.setUint32(28, taxa * 2, true);
+  dados.setUint16(32, 2, true); dados.setUint16(34, 16, true); txt(36, 'data'); dados.setUint32(40, n * 2, true);
+  for (let k = 0; k < n; k++) dados.setInt16(44 + k * 2, Math.random() < 0.5 ? -1 : 1, true);
+  return URL.createObjectURL(new Blob([dados], { type: 'audio/wav' }));
+}
+
+function manterVivo(ligar) {
+  if (ligar) {
+    if (!mantenedor) {
+      mantenedor = new Audio(audioQuaseMudo());
+      mantenedor.loop = true;
+      // Pausado pelo sistema (ligação, outro app tocando, fone desconectado): pausa a leitura também
+      mantenedor.addEventListener('pause', () => {
+        if (pausandoMantenedor) { pausandoMantenedor = false; return; } // fomos nós que pausamos
+        if (tocando) pararLeitura();
+      });
+    }
+    if (mantenedor.paused) mantenedor.play().catch(() => {});
+  } else if (mantenedor && !mantenedor.paused) {
+    pausandoMantenedor = true; mantenedor.pause(); // o evento 'pause' chega depois e zera a marca
+  }
+}
+
+let tituloMidia = '';
+function atualizarMidia(i) {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.playbackState = tocando ? 'playing' : 'paused';
+  if (!livro || !frases.length || !window.MediaMetadata) return;
+  const cap = capitulos[capituloDe(i)]?.titulo || '';
+  const titulo = livro.nome + '|' + cap;
+  if (titulo === tituloMidia) return; // só troca quando muda o capítulo (evita a notificação piscar)
+  tituloMidia = titulo;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: cap || livro.nome, artist: livro.nome, album: 'Leitor de Livro',
+    artwork: [{ src: 'icone-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icone-512.png', sizes: '512x512', type: 'image/png' }]
+  });
+}
+
+if ('mediaSession' in navigator) {
+  const acao = (nome, fn) => { try { navigator.mediaSession.setActionHandler(nome, fn); } catch (e) {} };
+  acao('play', () => { if (!tocando) tocar(); });
+  acao('pause', () => { if (tocando) pararLeitura(); });
+  acao('stop', () => { if (tocando) pararLeitura(); });
+  acao('nexttrack', () => irPara(atual + 1));
+  acao('previoustrack', () => irPara(atual - 1));
+  acao('seekforward', () => irPara(atual + 5));
+  acao('seekbackward', () => irPara(atual - 5));
+}
+
 function lerFrase(i) {
   if (i >= frases.length) { pararLeitura(); el('status').textContent = 'Fim do livro.'; return; }
 
@@ -413,7 +475,9 @@ function lerFrase(i) {
   marcar(i, true);
   guardarPosicao();
 
-  if (usandoPiper()) { falarPiper(i); return; }
+  atualizarMidia(i);
+  if (usandoPiper()) { manterVivo(true); falarPiper(i); return; }
+  manterVivo(false);
 
   const fala = new SpeechSynthesisUtterance(frases[i].texto);
   const voz = vozEscolhida();
@@ -446,6 +510,7 @@ async function tocar() {
   el('tocar').setAttribute('aria-label', 'Pausar');
   sintese.cancel();
   pararPiper();
+  if (usandoPiper()) manterVivo(true);
   lerFrase(atual);
   try { if ('wakeLock' in navigator) travaTela = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
@@ -457,6 +522,8 @@ function pararLeitura() {
   el('tocar').setAttribute('aria-label', 'Tocar');
   if (sintese) sintese.cancel();
   pararPiper();
+  manterVivo(false);
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
   if (travaTela) { travaTela.release().catch(() => {}); travaTela = null; }
   if (estava) guardarPosicao(true);
 }

@@ -5,7 +5,7 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumente VERSAO aqui e escreva as novidades em
 // novidades.json (mesmo número). Quem estiver com o app aberto vê o aviso.
-const VERSAO = '1.7.0';
+const VERSAO = '1.7.1';
 const CACHE = 'leitor-' + VERSAO;
 const CACHE_PIPER = 'piper-motor-1'; // mude o número se trocar os arquivos de js/vendor/piper
 const ARQUIVOS = [

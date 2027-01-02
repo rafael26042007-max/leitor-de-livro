@@ -1,8 +1,9 @@
 {
-  "versao": "1.7.0",
+  "versao": "1.7.1",
   "data": "2027-01-01",
   "itens": [
-    "Nova voz neural Piper nos Ajustes: muito mais natural, igual em qualquer aparelho (baixa ~90 MB na 1ª vez)",
-    "Se a voz neural falhar, o app continua lendo com a voz do navegador"
+    "Controles na tela de bloqueio (tocar, pausar, próxima frase)",
+    "Voz neural continua lendo com a tela desligada",
+    "Se uma ligação ou outro app pausar o som, a leitura pausa junto"
   ]
 }
