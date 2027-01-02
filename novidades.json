@@ -1,7 +1,7 @@
 {
-  "versao": "1.7.7",
+  "versao": "1.7.8",
   "data": "2027-01-01",
   "itens": [
-    "Se a voz neural falhar e trocar de voz, aparece um aviso no player e o motivo fica anotado nos Ajustes"
+    "Palavras muito longas quebram com hífen em vez de sair da tela"
   ]
 }

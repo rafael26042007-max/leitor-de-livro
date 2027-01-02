@@ -123,6 +123,10 @@
     font-family: var(--leitura);
     font-size: var(--font-size);
     line-height: 1.7;
+    /* Palavra maior que a linha (ex.: pneumoultramicroscópico…) quebra com hífen em vez de sair da tela */
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    -webkit-hyphens: auto;
   }
   #livro h2 { font-family: var(--interface); font-size: 1.25em; margin: 1.8em 0 .8em; text-align: center; }
   #livro h2:first-child { margin-top: .3em; }
