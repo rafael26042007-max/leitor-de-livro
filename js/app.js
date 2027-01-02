@@ -84,9 +84,14 @@ function gerarId(nome, texto) {
   return nome + '|' + texto.length + '|' + h;
 }
 
+// A posição só é gravada depois que a pessoa leu ou navegou neste livro.
+// Assim, abrir um livro (ou recarregar a página) nunca apaga o progresso salvo.
+let posicaoAlterada = false;
+function marcarAlterada() { posicaoAlterada = true; }
+
 // Salva onde parou: no aparelho (a cada 2 s) e na nuvem (a cada 5 s)
 function guardarPosicao(imediato = false) {
-  if (!livro.id) return;
+  if (!livro.id || !posicaoAlterada) return;
   salvar('livro:ultimo', livro.id);
   const pos = atual, frase = frases[atual]?.texto || '', total = frases.length;
 
@@ -216,6 +221,7 @@ function alinhar(posicao, frase) {
 }
 
 function mostrarPosicao(pos, frase, aviso) {
+  posicaoAlterada = false;
   atual = alinhar(pos, frase);
   el('status').textContent = aviso || (atual > 0 ? 'Continuando de onde você parou.'
     : frases.length + ' frases · ' + capitulos.length + ' capítulo(s)');
@@ -326,6 +332,7 @@ function lerFrase(i) {
   }
 
   atual = i;
+  marcarAlterada();
   marcar(i, true);
   guardarPosicao();
 
@@ -371,6 +378,7 @@ function irPara(i) {
   const estava = tocando;
   if (sintese) sintese.cancel();
   atual = i;
+  marcarAlterada();
   guardarPosicao();
   if (estava) { tocando = true; lerFrase(i); } else { marcar(i, true); }
 }
@@ -936,7 +944,10 @@ el('btnPedir').onclick = async () => {
 };
 
 el('btnSair').onclick = async () => {
+  guardarPosicao(true);
+  await new Promise(r => setTimeout(r, 300)); // dá tempo de salvar antes de sair
   try { await nuvem.sair(); } catch (e) {}
+  await limparCopiasParticulares();
   el('dlgConta').close();
 };
 
@@ -959,9 +970,11 @@ el('btnExcluirConta').onclick = async () => {
   } finally { el('btnExcluirConta').disabled = false; }
 };
 
-async function aoMudarLogin(evento, usuario) {
-  // Ao sair, apaga deste aparelho as cópias de livros particulares da nuvem
-  if (evento === 'SIGNED_OUT') {
+// Ao tocar em Sair: apaga deste aparelho as cópias de livros particulares da nuvem.
+// (Não é feito em qualquer evento de "saiu": o Supabase também avisa isso quando só
+// falha ao renovar a sessão, e aí a pessoa perderia as cópias e a posição sem querer.)
+async function limparCopiasParticulares() {
+  {
     const regs = await bdTodos().catch(() => []);
     for (const r of regs) if (r.origem === 'nuvem' && !r.publico) await bdExcluir(r.id).catch(() => {});
     if (livro.tipo === 'nuvem') {
@@ -970,6 +983,20 @@ async function aoMudarLogin(evento, usuario) {
         el('livro').innerHTML = '<div class="vazio"><p>Você saiu da conta. Abra um livro pela 📚 Biblioteca.</p></div>';
         el('titulo').textContent = 'Leitor de Livro'; atualizarInfo(); }
     }
+  }
+}
+
+async function aoMudarLogin(evento, usuario) {
+  // Login ficou pronto com um livro da nuvem aberto e ainda não mexido:
+  // confere se a nuvem tem uma posição mais recente e pula para ela
+  if (usuario && livro.tipo === 'nuvem' && !posicaoAlterada && (evento === 'SIGNED_IN' || evento === 'INITIAL_SESSION')) {
+    try {
+      const prog = await nuvem.pegarProgresso(livro.nuvemId);
+      const reg = await bdPegar(livro.id).catch(() => null);
+      if (prog && Date.parse(prog.updated_at) > (reg?.salvo || 0) && prog.position !== atual) {
+        mostrarPosicao(prog.position, prog.sentence, 'Continuando de onde você parou em outro aparelho.');
+      }
+    } catch (e) {}
   }
   el('btnConta').hidden = false;
   el('btnConta').textContent = usuario ? '👤✓' : '👤';
@@ -1005,7 +1032,7 @@ el('livro').addEventListener('click', e => {
   const s = e.target.closest('.frase');
   if (!s) return;
   const i = parseInt(s.dataset.i, 10);
-  if (tocando) irPara(i); else { atual = i; guardarPosicao(); marcar(i, false); tocar(); }
+  if (tocando) irPara(i); else { atual = i; marcarAlterada(); guardarPosicao(); marcar(i, false); tocar(); }
 });
 
 el('btnColar').onclick = async () => {

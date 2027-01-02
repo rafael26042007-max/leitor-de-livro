@@ -1,9 +1,8 @@
 {
-  "versao": "1.6.0",
+  "versao": "1.6.1",
   "data": "2027-01-01",
   "itens": [
-    "Pedido para virar publicador e aba Pedidos para o administrador",
-    "Livros de publicadores passam por análise antes de aparecer",
-    "Abas da biblioteca cabem melhor no celular"
+    "Correção: abrir ou atualizar o app não apaga mais onde você parou",
+    "Se o login demorar, o app busca a posição da nuvem assim que ele fica pronto"
   ]
 }
