@@ -5,8 +5,8 @@ Este passo faz chegar também um e-mail a cada pedido novo. Leva uns 15 minutos.
 
 ## 1. Criar o e-mail
 
-Crie um Gmail só para o app (sugestão: `leitordelivro.contato@gmail.com`). Use o mesmo endereço
-como contato na [política de privacidade](privacidade.html) (campo `[A DEFINIR: e-mail de contato]`).
+✅ Criado: **leitordelivro.contato@gmail.com** (também é o contato da
+[política de privacidade](privacidade.html)).
 
 ## 2. Criar a conta no Resend
 

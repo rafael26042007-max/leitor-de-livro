@@ -1,8 +1,7 @@
 {
-  "versao": "1.6.2",
+  "versao": "1.6.3",
   "data": "2027-01-01",
   "itens": [
-    "Vozes mais naturais escolhidas automaticamente (marcadas com ★)",
-    "Se a voz da internet falhar, o app troca para a voz do aparelho"
+    "E-mail de contato na política de privacidade"
   ]
 }
