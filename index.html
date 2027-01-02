@@ -104,6 +104,8 @@
     flex-direction: column;
   }
   #ajustes.aberto { display: flex; }
+  /* Rola por dentro quando não cabe na tela (celular, letra grande): nada fica escondido atrás dos controles */
+  #ajustes { flex-shrink: 0; max-height: 58vh; max-height: 58dvh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .linha > label:first-child { font-size: 14px; color: var(--muted); min-width: 110px; }
   .linha input[type=range] { flex: 1; accent-color: var(--accent); min-height: 32px; }
