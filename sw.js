@@ -5,8 +5,9 @@
 //
 // AO PUBLICAR UMA VERSÃO NOVA: aumente VERSAO aqui e escreva as novidades em
 // novidades.json (mesmo número). Quem estiver com o app aberto vê o aviso.
-const VERSAO = '1.6.4';
+const VERSAO = '1.7.0';
 const CACHE = 'leitor-' + VERSAO;
+const CACHE_PIPER = 'piper-motor-1'; // mude o número se trocar os arquivos de js/vendor/piper
 const ARQUIVOS = [
   './', './index.html', './config.js', './js/app.js', './js/nuvem.js', './js/vendor/supabase-2.121.0.js',
   './privacidade.html', './novidades.json', './manifest.json', './icone.svg', './icone-192.png', './icone-512.png'
@@ -36,6 +37,18 @@ self.addEventListener('fetch', e => {
   // A lista de novidades vem sempre da internet (é ela que descreve a versão nova)
   if (url.pathname.endsWith('/novidades.json')) {
     e.respondWith(fetch(e.request, { cache: 'no-store' }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+    return;
+  }
+
+  // Motor da voz neural (~30 MB): cache próprio, fica guardado entre versões do app
+  if (url.pathname.includes('/js/vendor/piper/')) {
+    e.respondWith(caches.open(CACHE_PIPER).then(async cache => {
+      const guardado = await cache.match(e.request, { ignoreSearch: true });
+      if (guardado) return guardado;
+      const resp = await fetch(e.request);
+      if (resp.ok) cache.put(e.request, resp.clone());
+      return resp;
+    }));
     return;
   }
 

@@ -323,6 +323,83 @@ function vozEscolhida() {
   return vozes.find(v => v.name === nome) || null;
 }
 
+// ---------- Voz neural Piper (opcional) ----------
+// Roda no próprio aparelho. Só é carregada quando a pessoa escolhe essa voz:
+// na primeira vez baixa ~90 MB (modelo + arquivos do motor); depois fica guardada.
+const PIPER = 'piper:faber';
+const PIPER_VOZ = 'pt_BR-faber-medium';
+let moduloPiper = null;          // import() da biblioteca, feito uma vez só
+let piperPronto = false;         // já gerou uma frase com sucesso nesta sessão
+let audioPiper = null;           // frase tocando agora
+let rodadaPiper = 0;             // muda ao parar/pular: descarta áudios velhos
+const preparadasPiper = new Map(); // índice da frase -> Promise<Blob>
+
+const usandoPiper = () => el('vozes').value === PIPER;
+const carregarPiper = () => (moduloPiper ??= import('./vendor/vits-web.js'));
+
+function progressoPiper(p) {
+  if (!p || !p.total) return;
+  const mb = n => (n / 1048576).toFixed(0);
+  el('status').textContent = `Baixando a voz neural… ${mb(p.loaded)} de ${mb(p.total)} MB (só na primeira vez)`;
+}
+
+function gerarPiper(i) {
+  if (!preparadasPiper.has(i)) {
+    const texto = frases[i].texto;
+    const promessa = carregarPiper().then(m => m.predict({ text: texto, voiceId: PIPER_VOZ }, progressoPiper));
+    promessa.catch(() => {}); // o erro é tratado por quem espera a frase
+    preparadasPiper.set(i, promessa);
+  }
+  return preparadasPiper.get(i);
+}
+
+function pararPiper() {
+  rodadaPiper++;
+  preparadasPiper.clear();
+  if (audioPiper) { audioPiper.pause(); URL.revokeObjectURL(audioPiper.src); audioPiper = null; }
+}
+
+// Se o Piper falhar (aparelho sem suporte, sem internet no 1º download...), volta para a voz do navegador
+function piperFalhou(i, erro) {
+  pararPiper();
+  const reserva = vozes[0];
+  if (!reserva || !tocando) {
+    el('status').textContent = 'A voz neural não funcionou neste aparelho. Escolha outra voz nos Ajustes.';
+    pararLeitura();
+    return;
+  }
+  el('vozes').value = reserva.name; // não salva: na próxima vez tenta o Piper de novo
+  el('status').textContent = 'A voz neural não funcionou aqui (' + (erro?.message || erro || 'erro') + '); usando ' + reserva.name + '.';
+  lerFrase(i);
+}
+
+async function falarPiper(i) {
+  const rodada = rodadaPiper;
+  if (!piperPronto) el('status').textContent = 'Preparando a voz neural…';
+  let wav;
+  try { wav = await gerarPiper(i); }
+  catch (e) { if (rodada === rodadaPiper) piperFalhou(i, e); return; }
+  if (rodada !== rodadaPiper || !tocando || atual !== i) return;
+  if (!piperPronto) { piperPronto = true; el('status').textContent = ''; }
+  preparadasPiper.delete(i);
+  if (i + 1 < frases.length) gerarPiper(i + 1); // prepara a próxima enquanto esta toca
+
+  const audio = new Audio(URL.createObjectURL(wav));
+  audio.playbackRate = parseFloat(el('velocidade').value) || 1;
+  audioPiper = audio;
+  audio.onended = () => {
+    URL.revokeObjectURL(audio.src);
+    if (audioPiper === audio) audioPiper = null;
+    if (rodada === rodadaPiper && tocando && atual === i) lerFrase(i + 1);
+  };
+  audio.onerror = () => { if (rodada === rodadaPiper) piperFalhou(i, 'não consegui tocar o áudio'); };
+  audio.play().catch(e => {
+    if (rodada !== rodadaPiper) return;
+    if (e?.name === 'NotAllowedError') { el('status').textContent = 'Toque em ▶ para continuar.'; pararLeitura(); }
+    else piperFalhou(i, e);
+  });
+}
+
 function lerFrase(i) {
   if (i >= frases.length) { pararLeitura(); el('status').textContent = 'Fim do livro.'; return; }
 
@@ -335,6 +412,8 @@ function lerFrase(i) {
   marcarAlterada();
   marcar(i, true);
   guardarPosicao();
+
+  if (usandoPiper()) { falarPiper(i); return; }
 
   const fala = new SpeechSynthesisUtterance(frases[i].texto);
   const voz = vozEscolhida();
@@ -366,6 +445,7 @@ async function tocar() {
   el('tocar').textContent = '⏸';
   el('tocar').setAttribute('aria-label', 'Pausar');
   sintese.cancel();
+  pararPiper();
   lerFrase(atual);
   try { if ('wakeLock' in navigator) travaTela = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
@@ -376,6 +456,7 @@ function pararLeitura() {
   el('tocar').textContent = '▶';
   el('tocar').setAttribute('aria-label', 'Tocar');
   if (sintese) sintese.cancel();
+  pararPiper();
   if (travaTela) { travaTela.release().catch(() => {}); travaTela = null; }
   if (estava) guardarPosicao(true);
 }
@@ -385,6 +466,7 @@ function irPara(i) {
   i = Math.max(0, Math.min(frases.length - 1, i));
   const estava = tocando;
   if (sintese) sintese.cancel();
+  pararPiper();
   atual = i;
   marcarAlterada();
   guardarPosicao();
@@ -493,14 +575,22 @@ function carregarVozes() {
   }
   const salva = ler('voz');
   sel.innerHTML = '';
+  if (typeof WebAssembly === 'object') {
+    const o = document.createElement('option');
+    o.value = PIPER;
+    o.textContent = '🧠 Voz neural Piper (baixa ~90 MB na 1ª vez)';
+    sel.appendChild(o);
+  }
   for (const v of vozes) {
     const o = document.createElement('option');
     o.value = v.name;
     o.textContent = (notaVoz(v) >= 2 ? '★ ' : '') + v.name + ' (' + v.lang + ')';
     sel.appendChild(o);
   }
-  // Sem escolha salva, fica a primeira da lista (a mais natural em português)
-  if (salva && vozes.some(v => v.name === salva)) sel.value = salva;
+  // Sem escolha salva, fica a melhor voz do navegador (o Piper é só por escolha, por causa do download)
+  if (salva === PIPER && sel.querySelector('option[value="' + PIPER + '"]')) sel.value = PIPER;
+  else if (salva && vozes.some(v => v.name === salva)) sel.value = salva;
+  else if (vozes.length) sel.value = vozes[0].name;
   if (!pt.length) el('status').textContent = 'Nenhuma voz em português instalada. Instale uma nas configurações de voz do aparelho.';
 }
 
@@ -1087,13 +1177,19 @@ for (const d of document.querySelectorAll('dialog')) {
   d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-fechar]')) d.close(); });
 }
 
-el('vozes').onchange = e => { salvar('voz', e.target.value); if (tocando) irPara(atual); };
+el('vozes').onchange = e => {
+  salvar('voz', e.target.value);
+  if (e.target.value === PIPER && !piperPronto)
+    el('status').textContent = 'Voz neural escolhida. Na primeira leitura ela baixa ~90 MB (melhor no Wi-Fi); depois funciona até sem internet.';
+  if (tocando) irPara(atual);
+};
 el('velocidade').oninput = e => {
   el('velValor').textContent = parseFloat(e.target.value).toFixed(1) + '×';
   salvar('velocidade', e.target.value);
+  if (audioPiper) audioPiper.playbackRate = parseFloat(e.target.value); // Piper muda na hora
   atualizarInfo();
 };
-el('velocidade').onchange = () => { if (tocando) irPara(atual); };
+el('velocidade').onchange = () => { if (tocando && !usandoPiper()) irPara(atual); };
 el('timer').onchange = e => {
   iniciarTimer(e.target.value);
   el('status').textContent = e.target.value === '0' ? 'Timer desligado.' :

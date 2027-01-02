@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <!-- Página de teste separada do app: só ela pode falar com o Hugging Face e as CDNs do Piper -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com data: blob:; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co data: blob:; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'">
 <title>Teste de voz · Leitor de Livro</title>
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <style>
@@ -29,7 +29,7 @@
 <main>
   <p><a href="./">← Voltar para o app</a></p>
   <h1>Teste de voz</h1>
-  <p class="pequeno">Compare a voz neural Piper (roda no seu aparelho) com a voz do navegador. Na primeira vez o Piper baixa o modelo de voz (dezenas de MB); depois fica guardado.</p>
+  <p class="pequeno">Compare a voz neural Piper (roda no seu aparelho) com a voz do navegador. Na primeira vez o Piper baixa o modelo de voz (~90 MB); depois fica guardado.</p>
 
   <label for="texto" class="pequeno">Texto para ler</label>
   <textarea id="texto" rows="6">O céu estava cinza sobre a trincheira. Orin segurava o fuzil com as mãos tremendo. Ao longe, as ruínas de um mosteiro antigo apareciam entre a fumaça. Foi ali que ele viu o símbolo gravado na pedra.</textarea>
