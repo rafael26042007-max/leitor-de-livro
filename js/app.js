@@ -383,17 +383,39 @@ function pararPiper() {
   if (audioPiper) { audioPiper.pause(); URL.revokeObjectURL(audioPiper.src); audioPiper = null; }
 }
 
+// Registro da última vez que a voz neural falhou (fica neste aparelho, para descobrir o motivo)
+function mostrarFalhaVoz() {
+  let f = null;
+  try { f = JSON.parse(ler('piper:ultimaFalha') || 'null'); } catch (e) {}
+  el('linhaFalhaVoz').hidden = !f;
+  if (!f) return;
+  const quando = new Date(f.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  el('textoFalhaVoz').textContent = `⚠️ A voz neural falhou em ${quando}, na frase ${f.frase + 1} ("${f.trecho}"). Motivo: ${f.motivo}. O app trocou para ${f.trocouPara}.`;
+}
+function registrarFalhaVoz(i, motivo, trocouPara) {
+  const trecho = (frases[i]?.texto || '').slice(0, 60) + ((frases[i]?.texto || '').length > 60 ? '…' : '');
+  salvar('piper:ultimaFalha', JSON.stringify({ quando: Date.now(), frase: i, trecho, motivo, trocouPara, livro: livro?.nome || '' }));
+  mostrarFalhaVoz();
+  el('avisoVozTexto').textContent = `A voz neural falhou na frase ${i + 1} (${motivo}). Continuando com ${trocouPara}. Detalhes nos Ajustes.`;
+  el('avisoVoz').hidden = false;
+}
+el('btnAvisoVozOk').onclick = () => { el('avisoVoz').hidden = true; };
+el('btnLimparFalhaVoz').onclick = () => { apagar('piper:ultimaFalha'); mostrarFalhaVoz(); };
+
 // Se o Piper falhar (aparelho sem suporte, sem internet no 1º download...), volta para a voz do navegador
 function piperFalhou(i, erro) {
   pararPiper();
+  const motivo = String(erro?.message || erro || 'erro desconhecido').slice(0, 120);
   const reserva = vozes[0];
   if (!reserva || !tocando) {
+    registrarFalhaVoz(i, motivo, 'nenhuma (leitura parada)');
     el('status').textContent = 'A voz neural não funcionou neste aparelho. Escolha outra voz nos Ajustes.';
     pararLeitura();
     return;
   }
   el('vozes').value = reserva.name; // não salva: na próxima vez tenta o Piper de novo
-  el('status').textContent = 'A voz neural não funcionou aqui (' + (erro?.message || erro || 'erro') + '); usando ' + reserva.name + '.';
+  registrarFalhaVoz(i, motivo, reserva.name);
+  el('status').textContent = 'A voz neural não funcionou aqui (' + motivo + '); usando ' + reserva.name + '.';
   lerFrase(i);
 }
 
@@ -1484,5 +1506,6 @@ addEventListener('appinstalled', () => {
 });
 el('btnInstalar').onclick = instalar;
 mostrarInstalar(); // mostra o botão nos Ajustes mesmo antes do navegador oferecer
+mostrarFalhaVoz();
 
 window.__leitor = { get frases() { return frases; }, get capitulos() { return capitulos; }, get atual() { return atual; }, get livro() { return livro; }, abrirLocal, pararLeitura };

@@ -150,6 +150,10 @@
   .controles { display: flex; align-items: center; justify-content: center; gap: 14px; }
   .controles button { border: none; font-size: 22px; padding: 6px 10px; min-width: 44px; min-height: 44px; }
   #tocar { width: 60px; height: 60px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 24px; }
+  #avisoVoz { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px;
+    border: 1px solid var(--accent); border-radius: 10px; font-size: 12px; color: var(--ink); background: var(--paper); }
+  #avisoVoz span { flex: 1; }
+  #avisoVoz button { min-height: 32px; padding: 4px 12px; }
   #status { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
   #timerAtivo { color: var(--accent); font-weight: 600; }
 
@@ -248,6 +252,10 @@
     <label for="vozes">Voz</label>
     <select id="vozes"><option>Carregando vozes…</option></select>
   </div>
+  <div class="linha" id="linhaFalhaVoz" hidden>
+    <span class="dica" id="textoFalhaVoz"></span>
+    <button id="btnLimparFalhaVoz">Limpar</button>
+  </div>
   <div class="linha">
     <label for="velocidade">Velocidade <b id="velValor">1.0×</b></label>
     <input type="range" id="velocidade" min="0.5" max="2" step="0.1" value="1">
@@ -313,6 +321,10 @@
     <button id="avancarCap" aria-label="Próximo capítulo">⏭</button>
   </div>
   <div id="status" role="status" aria-live="polite"></div>
+  <div id="avisoVoz" role="alert" hidden>
+    <span id="avisoVozTexto"></span>
+    <button id="btnAvisoVozOk" aria-label="Fechar aviso">OK</button>
+  </div>
 </footer>
 
 <!-- =================== BIBLIOTECA =================== -->

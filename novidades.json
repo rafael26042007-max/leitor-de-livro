@@ -1,7 +1,7 @@
 {
-  "versao": "1.7.6",
+  "versao": "1.7.7",
   "data": "2027-01-01",
   "itens": [
-    "Frases não são mais cortadas depois de abreviações (Dr., Sra., Av., iniciais)"
+    "Se a voz neural falhar e trocar de voz, aparece um aviso no player e o motivo fica anotado nos Ajustes"
   ]
 }
