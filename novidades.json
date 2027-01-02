@@ -1,7 +1,7 @@
 {
-  "versao": "1.7.5",
+  "versao": "1.7.6",
   "data": "2027-01-01",
   "itens": [
-    "Ajustes agora rolam no celular: a versão e o Procurar atualização não ficam mais escondidos"
+    "Frases não são mais cortadas depois de abreviações (Dr., Sra., Av., iniciais)"
   ]
 }

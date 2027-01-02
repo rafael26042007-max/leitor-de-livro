@@ -116,12 +116,32 @@ function guardarPosicao(imediato = false) {
 // =====================================================================
 // MONTAR O LIVRO A PARTIR DO TEXTO
 // =====================================================================
+// Abreviações que terminam em ponto mas não terminam a frase ("o Dr. Silva", "na Av. Brasil")
+const ABREVIACAO = /(?:^|[\s(])(?:dr|dra|drs|sr|sra|srta|srs|sras|prof|profa|av|pág|pag|cap|vol|fig|tel|sto|sta|exmo|exma|pe|fr)\.$/i;
+const INICIAL = /(?:^|\s)[A-ZÀ-Ý]\.$/; // "J. R. R. Tolkien"
+
+// O divisor do navegador corta em todo ponto. Aqui junta de volta o que foi cortado
+// errado: depois de abreviação/inicial, ou quando o pedaço seguinte começa com letra
+// minúscula (ex.: "talvez (quem sabe?) eu tenha dito algo").
+function juntarCortesErrados(partes) {
+  const saida = [];
+  for (const p of partes) {
+    const ant = saida[saida.length - 1];
+    if (ant && (ABREVIACAO.test(ant) || INICIAL.test(ant) || /^[a-zà-ÿ]/.test(p))) saida[saida.length - 1] = ant + ' ' + p;
+    else saida.push(p);
+  }
+  return saida;
+}
+
 function dividirFrases(paragrafo) {
+  let partes;
   if (window.Intl && Intl.Segmenter) {
     const seg = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
-    return [...seg.segment(paragrafo)].map(s => s.segment.trim()).filter(Boolean);
+    partes = [...seg.segment(paragrafo)].map(s => s.segment.trim()).filter(Boolean);
+  } else {
+    partes = paragrafo.match(/[^.!?…]+[.!?…]+["”»)]*|[^.!?…]+$/g)?.map(s => s.trim()).filter(Boolean) || [];
   }
-  return paragrafo.match(/[^.!?…]+[.!?…]+["”»)]*|[^.!?…]+$/g)?.map(s => s.trim()).filter(Boolean) || [];
+  return juntarCortesErrados(partes);
 }
 
 function limparMarkdown(t) {
