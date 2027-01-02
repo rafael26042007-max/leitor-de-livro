@@ -1415,4 +1415,39 @@ el('btnProcurarAtualizacao').onclick = async () => {
 };
 
 // Para testes automatizados
+// =====================================================================
+// INSTALAR COMO APP (tela inicial do celular / computador)
+// =====================================================================
+let pedidoInstalar = null; // evento guardado do Chrome/Edge/Samsung para abrir a janela de instalar
+const appInstalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const PASSOS_IOS = 'No iPhone/iPad: abra no Safari, toque em Compartilhar (quadrado com seta ↑) e depois em "Adicionar à Tela de Início".';
+const PASSOS_MENU = 'Abra o menu ⋮ do navegador e toque em "Instalar app" ou "Adicionar à tela inicial".';
+
+// O botão fica só nos Ajustes (sem aviso pulando na tela)
+function mostrarInstalar() {
+  if (appInstalado()) return;
+  el('linhaInstalar').hidden = false;
+}
+
+async function instalar() {
+  if (pedidoInstalar) {
+    const pedido = pedidoInstalar; pedidoInstalar = null; // só pode ser usado uma vez
+    pedido.prompt();
+    const { outcome } = await pedido.userChoice;
+    if (outcome !== 'accepted') el('dicaInstalar').textContent = 'Tudo bem. Se mudar de ideia: ' + PASSOS_MENU;
+    return;
+  }
+  el('dicaInstalar').textContent = ehIOS ? PASSOS_IOS : PASSOS_MENU;
+}
+
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; mostrarInstalar(); });
+addEventListener('appinstalled', () => {
+  pedidoInstalar = null;
+  el('linhaInstalar').hidden = true;
+  el('status').textContent = 'App instalado! Procure o ícone "Leitor" na tela inicial.';
+});
+el('btnInstalar').onclick = instalar;
+mostrarInstalar(); // mostra o botão nos Ajustes mesmo antes do navegador oferecer
+
 window.__leitor = { get frases() { return frases; }, get capitulos() { return capitulos; }, get atual() { return atual; }, get livro() { return livro; }, abrirLocal, pararLeitura };

@@ -1,9 +1,7 @@
 {
-  "versao": "1.7.1",
+  "versao": "1.7.2",
   "data": "2027-01-01",
   "itens": [
-    "Controles na tela de bloqueio (tocar, pausar, próxima frase)",
-    "Voz neural continua lendo com a tela desligada",
-    "Se uma ligação ou outro app pausar o som, a leitura pausa junto"
+    "Botão 📲 Instalar o app nos Ajustes (no iPhone mostra o passo a passo)"
   ]
 }
